@@ -10,37 +10,54 @@ const host = '11111111-1111-4111-8111-111111111111', guest = '22222222-2222-4222
 const session = '33333333-3333-4333-8333-333333333333', beer = '44444444-4444-4444-8444-444444444444';
 let user = host, complete = true, slot: number | null = 1, aiFails = false;
 let released = false;
+let commentaryReleased = false;
 let hasOpenTasting = false;
 const aiBodies: Record<string, unknown>[] = [];
+const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
+const sampleCommentary = 'Nissen har sett på poengene. Dette ølet får plass ved julebordet.';
 const followupDraft = { answers: { ...emptyAnswers(), teasing: '  Sykkelutstyr  ' }, followupAnswers: [] };
 let previousQuestions: { slot: number; question: string }[] = [];
 let questionUpdate: unknown;
+let replacementSlot: unknown;
 let profileInsert: unknown;
-const request = (data: unknown = {}, token = 'test-token') => new Request('https://app.test/api', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : {}, body: JSON.stringify(data) });
+const request = (data: unknown = {}, token = 'test-token', headers: Record<string, string> = {}) => new Request('https://app.test/api', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers } : headers, body: JSON.stringify(data) });
 beforeEach(() => {
-    process.env.SUPABASE_URL = 'https://database.test'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test'; process.env.SUPABASE_SECRET_KEY = 'private-test'; process.env.OPENAI_API_KEY = 'test-only';
-    user = host; complete = true; slot = 1; aiFails = false; released = false; aiBodies.length = 0; calls.length = 0;
+    process.env.SUPABASE_URL = 'https://database.test'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test'; process.env.SUPABASE_SECRET_KEY = 'private-test';
+    for (const name of ['AI_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY']) {
+        delete process.env[name];
+    }
+    process.env.AI_GATEWAY_API_KEY = 'gateway-test';
+    user = host; complete = true; slot = 1; aiFails = false; released = false; aiBodies.length = 0; aiRequests.length = 0; calls.length = 0;
     hasOpenTasting = false;
+    commentaryReleased = false;
     previousQuestions = []; questionUpdate = undefined; profileInsert = undefined;
-    let cachedAudio: string | undefined;
+    replacementSlot = undefined;
+    const cachedComments = new Map<string, string>();
     globalThis.fetch = async (input, init) => {
         const url = new URL(String(input)); calls.push(url.pathname);
-        if (url.hostname === 'api.openai.com') {
-            aiBodies.push(JSON.parse(String(init?.body)));
+        if (['ai-gateway.vercel.sh', 'openrouter.ai'].includes(url.hostname)) {
+            aiRequests.push({ url: url.href, authorization: new Headers(init?.headers).get('Authorization') });
+            const body = JSON.parse(String(init?.body));
+            aiBodies.push(body);
             if (aiFails) return Response.json({ error: 'provider secret detail' }, { status: 500 });
-            if (url.pathname.endsWith('/responses')) return Response.json({ output: [{ content: [{ type: 'output_text', text: JSON.stringify({ question: 'Kan du gi et konkret eksempel?' }) }] }] });
-            return Response.json({ choices: [{ message: { audio: { data: Buffer.from('mp3 test audio').toString('base64') } } }] });
+            const content = body.response_format ? JSON.stringify({ question: 'Kan du gi et konkret eksempel?' }) : sampleCommentary;
+            return Response.json({ choices: [{ message: { content } }] });
         }
         if (url.pathname === '/auth/v1/user') return Response.json({ id: user, aud: 'authenticated', user_metadata: {} });
         if (url.pathname.endsWith('/rpc/is_tasting_organizer')) return Response.json(user === host);
         if (url.pathname.endsWith('/rpc/reserve_tasting_audio')) return Response.json(true);
         if (url.pathname.endsWith('/tasting_audio')) {
+            const key = url.searchParams.get('item') ?? '';
             if (init?.method === 'PATCH') {
-                cachedAudio = JSON.parse(String(init.body)).audio;
+                cachedComments.set(key, JSON.parse(String(init.body)).commentary);
                 return Response.json({ item: 'cached' });
             }
-            return Response.json(cachedAudio ? { audio: cachedAudio } : null);
+            if (init?.method === 'DELETE') {
+                commentaryReleased = true;
+                return new Response(null, { status: 204 });
+            }
+            return Response.json(cachedComments.has(key) ? { commentary: cachedComments.get(key) } : null);
         }
         if (url.pathname.endsWith('/sessions')) {
             if (url.searchParams.has('session_participants.user_id')) {
@@ -65,12 +82,19 @@ beforeEach(() => {
         }
         if (url.pathname.endsWith('/rpc/reserve_roast_followup')) {
             assert.deepEqual(profileInsert, { user_id: user });
+            replacementSlot = JSON.parse(String(init?.body)).replace_slot;
             return Response.json(slot);
         }
         if (url.pathname.endsWith('/roast_profile_followups')) {
             if (init?.method === 'DELETE') { released = true; return new Response(null, { status: 204 }); }
             if (init?.method === 'PATCH') {
-                questionUpdate = JSON.parse(String(init.body));
+                const patch = JSON.parse(String(init.body));
+                if (!('question' in patch)) {
+                    released = true;
+                    assert.deepEqual(patch, { reservation: null, reserved_until: null });
+                    return new Response(null, { status: 204 });
+                }
+                questionUpdate = patch;
                 return Response.json({ user_id: host, slot, question: 'Kan du gi et konkret eksempel?', answer: '' });
             }
             return Response.json(previousQuestions);
@@ -87,18 +111,20 @@ test('commentary authenticates and rejects non-hosts before loading private data
     assert.equal(calls.some(p => p.includes('participant_roast_profiles')), false);
     assert.equal(aiBodies.length, 0);
 });
-test('beer commentary waits for every participant and returns only audio', async () => {
+test('beer commentary waits for every participant and caches the Haiku text', async () => {
     complete = false;
     assert.equal((await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).status, 409);
     complete = true;
     const response = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.equal(response.status, 200); assert.equal(response.headers.get('Cache-Control'), 'no-store');
-    assert.equal(await response.text(), 'mp3 test audio');
+    assert.deepEqual(await response.json(), { commentary: sampleCommentary });
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
-    assert.equal(await replay.text(), 'mp3 test audio');
+    assert.deepEqual(await replay.json(), { commentary: sampleCommentary });
     assert.equal(aiBodies.length, 1);
+    assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
+    assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
     assert.equal(context.facts.avgScore, 9.5);
     assert.equal(context.profiles[0].userId, host);
     assert.equal(context.profiles[0].boundaries, 'HEMMELIG_GRENSE');
@@ -106,12 +132,26 @@ test('beer commentary waits for every participant and returns only audio', async
     assert.equal(aiBodies[0].store, false);
 });
 test('award winner and profile are resolved on server using identity, not client names', async () => {
+    process.env.AI_PROVIDER = 'openrouter';
+    process.env.OPENROUTER_API_KEY = 'router-test';
     const response = await commentary(request({ sessionId: session, kind: 'award', award: 'tasteMaster', winnerName: 'Fake' }));
     assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { commentary: sampleCommentary });
+    assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
     const context = JSON.parse((aiBodies[0].messages as { content: string }[])[1].content);
     assert.equal(context.facts.winner.userId, guest);
     assert.equal(context.facts.winner.name, 'Samme');
     assert.equal((await commentary(request({ sessionId: session, kind: 'award', award: 'fake' }))).status, 400);
+});
+test('commentary releases its reservation after a provider failure and can be retried', async () => {
+    aiFails = true;
+    const data = { sessionId: session, kind: 'beer', beerId: beer };
+    const response = await commentary(request(data));
+    assert.equal(response.status, 502);
+    assert.ok(!(await response.text()).includes('provider secret'));
+    assert.equal(commentaryReleased, true);
+    aiFails = false;
+    assert.deepEqual(await (await commentary(request(data))).json(), { commentary: sampleCommentary });
 });
 test('follow-up uses draft answers, saves only the question, and respects the server slot cap', async () => {
     slot = 2;
@@ -123,7 +163,11 @@ test('follow-up uses draft answers, saves only the question, and respects the se
     };
     const response = await followup(request(draft));
     assert.equal(response.status, 200);
-    assert.deepEqual(JSON.parse(String(aiBodies[0].input)), {
+    assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
+    assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
+    assert.equal((aiBodies[0].response_format as { type: string }).type, 'json_schema');
+    const messages = aiBodies[0].messages as { content: string }[];
+    assert.deepEqual(JSON.parse(messages[1].content), {
         answers: { ...emptyAnswers(), teasing: 'Sykkelutstyr' },
         previous: [{ question: 'Hva skjedde sist?', answer: 'Jeg kjøpte tre hjelmer.' }],
     });
@@ -141,13 +185,69 @@ test('provider failure releases the follow-up slot and never exposes provider de
     assert.ok(!(await response.text()).includes('provider secret'));
 });
 
+test('regeneration replaces the selected question at the two-slot cap and clears only its answer', async () => {
+    slot = 2;
+    previousQuestions = [{ slot: 1, question: 'Hva skjedde sist?' }, { slot: 2, question: 'Hva sa vennene dine?' }];
+    const response = await followup(request({
+        ...followupDraft, replaceSlot: 2, expectedQuestion: previousQuestions[1].question,
+        followupAnswers: [{ slot: 1, answer: 'Jeg kjøpte tre hjelmer.' }, { slot: 2, answer: 'Gammelt svar.' }],
+    }));
+    assert.equal(response.status, 200);
+    assert.equal(replacementSlot, 2);
+    assert.equal((await response.json()).followup.slot, 2);
+    assert.deepEqual(questionUpdate, { question: 'Kan du gi et konkret eksempel?', answer: '', reservation: null, reserved_until: null });
+    const messages = aiBodies[0].messages as { content: string }[];
+    assert.deepEqual(JSON.parse(messages[1].content).previous, [
+        { question: previousQuestions[0].question, answer: 'Jeg kjøpte tre hjelmer.' },
+        { question: previousQuestions[1].question, answer: '' },
+    ]);
+});
+
+test('stale regeneration requests and provider failures release the reservation without replacing the question', async () => {
+    previousQuestions = [{ slot: 1, question: 'Hva skjedde sist?' }];
+    const draft = { ...followupDraft, replaceSlot: 1 };
+    assert.equal((await followup(request({ ...draft, expectedQuestion: 'Et eldre spørsmål?' }))).status, 409);
+    assert.equal(released, true);
+    assert.equal(aiBodies.length, 0);
+    released = false;
+    aiFails = true;
+    assert.equal((await followup(request(draft))).status, 502);
+    assert.equal(released, true);
+    assert.equal(questionUpdate, undefined);
+});
+
 test('guest with an open tasting gets an AI follow-up based on their answers', async () => {
     user = guest;
     hasOpenTasting = true;
     assert.equal((await followup(request(followupDraft))).status, 200);
     assert.equal(aiBodies.length, 1);
-    assert.equal(JSON.parse(String(aiBodies[0].input)).answers.teasing, 'Sykkelutstyr');
+    const messages = aiBodies[0].messages as { content: string }[];
+    assert.equal(JSON.parse(messages[1].content).answers.teasing, 'Sykkelutstyr');
     assert.deepEqual(questionUpdate, { question: 'Kan du gi et konkret eksempel?', reservation: null, reserved_until: null });
+});
+
+test('Vercel Gateway accepts the deployment request OIDC token when no API key is configured', async () => {
+    delete process.env.AI_GATEWAY_API_KEY;
+    process.env.VERCEL = '1';
+    assert.equal((await followup(request(followupDraft, 'test-token', { 'x-vercel-oidc-token': 'oidc-test' }))).status, 200);
+    assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer oidc-test' }]);
+});
+
+test('OpenRouter follow-ups use their own key, model override and routing options', async () => {
+    process.env.AI_PROVIDER = 'openrouter';
+    process.env.OPENROUTER_API_KEY = 'router-test';
+    process.env.OPENROUTER_PROFILE_MODEL = 'openai/gpt-4.1-nano';
+    assert.equal((await followup(request(followupDraft))).status, 200);
+    assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
+    assert.equal(aiBodies[0].model, 'openai/gpt-4.1-nano');
+    assert.deepEqual(aiBodies[0].provider, { data_collection: 'deny', require_parameters: true });
+});
+
+test('bad provider configuration releases the follow-up slot without sending the prompt', async () => {
+    process.env.AI_PROVIDER = 'typo';
+    assert.equal((await followup(request(followupDraft))).status, 503);
+    assert.equal(released, true);
+    assert.deepEqual(aiRequests, []);
 });
 
 test('guest without membership in an open tasting cannot request an AI follow-up', async () => {

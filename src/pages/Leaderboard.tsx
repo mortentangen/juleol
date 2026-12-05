@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { getDisplayName } from '../utils/displayName';
-import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Target, Star, Volume2, Radio, MessageSquare, Feather } from 'lucide-react';
+import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Target, Star, Radio, MessageSquare, Feather } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion, AnimatePresence } from 'framer-motion';
 import { calculateLeaderboardStats } from '../services/leaderboardService';
 import type { BeerScore, VoterStats, FunStats, RatingWithRelations, FilterCriteria } from '../types';
-import TalkingSanta from '../components/TalkingSanta';
+import SantaComment from '../components/SantaComment';
 import { useLiveCommentator } from '../hooks/useLiveCommentator';
 import { useAuth } from '../context/AuthContext';
 
@@ -23,8 +23,7 @@ export default function Leaderboard() {
     const [participantIds, setParticipantIds] = useState<string[]>([]);
     const [expandedBeerId, setExpandedBeerId] = useState<string | null>(null);
 
-    // AI Live Commentator Hook
-    const { liveMode, toggleLiveMode, isPlaying, audioRef, error: audioError, playingAward, playAward } = useLiveCommentator({
+    const { liveMode, toggleLiveMode, comments, pending, error: commentaryError, showAward } = useLiveCommentator({
         sessionId: id || '', beerScores, participantIds, enabled: isHost,
     });
 
@@ -126,8 +125,8 @@ export default function Leaderboard() {
 
     return (
         <div className="min-h-screen pb-8">
-            {audioError && <p role="alert" className="relative z-50 p-4 bg-slate-900 text-red-300">{audioError}</p>}
-            {import.meta.env.DEV && <p className="relative z-10 px-4 py-2 text-sm text-slate-300">Lokal prøve: nissen spiller en testtone. Ingen AI-kall sendes.</p>}
+            {commentaryError && <p role="alert" className="relative z-50 p-4 bg-slate-900 text-red-300">{commentaryError}</p>}
+            {import.meta.env.DEV && <p className="relative z-10 px-4 py-2 text-sm text-slate-300">Lokal prøve med eksempelkommentarer.</p>}
             <header className="scoreboard-header relative z-40">
                 <div className="scoreboard-header-inner max-w-[1100px] mx-auto px-3 sm:px-4">
                     <div className="scoreboard-header-row">
@@ -150,21 +149,19 @@ export default function Leaderboard() {
                         </div>
 
                         <div className="scoreboard-header-controls">
-                            {/* Hidden Audio Element */}
-                            <audio ref={audioRef} className="hidden" />
-
-                            {/* Live Mode Toggle */}
                             <button
                                 onClick={toggleLiveMode}
                                 disabled={!isHost}
+                                aria-label="Nissekommentarer"
+                                aria-pressed={liveMode}
                                 className={`scoreboard-header-control flex items-center gap-1.5 text-sm font-semibold transition-all ${liveMode
                                     ? 'border-red-500/60 text-red-300 animate-pulse'
                                     : 'text-slate-100 hover:bg-white/15'
                                     }`}
-                                title={!isHost ? "Bare verten kan starte nissen" : liveMode ? "Live Kommentator PÅ" : "Skru på Live Kommentator"}
+                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Vis kommentarer når alle har vurdert et øl"}
                             >
-                                {liveMode ? <Radio className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                                <span>{liveMode ? "LIVE" : "AI Lyd"}</span>
+                                {liveMode ? <Radio className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
+                                <span>Nissen</span>
                             </button>
 
 
@@ -185,12 +182,10 @@ export default function Leaderboard() {
                 </div>
             </header>
 
-            {/* Talking Santa Avatar */}
-            <TalkingSanta isPlaying={isPlaying} />
-
-
-
             <div className="max-w-[1100px] mx-auto px-3 sm:px-4 mt-3">
+                <div role="status">
+                    {pending && <p className="mb-2 text-sm text-slate-300">Nissen lager en kommentar …</p>}
+                </div>
                 <div className="grid grid-cols-1 lg:grid-cols-4 gap-3">
                     <div className="lg:col-span-3 space-y-2">
                         {beerScores.length === 0 ? (
@@ -278,6 +273,8 @@ export default function Leaderboard() {
                                         })}
                                     </div>
 
+                                    {isHost && <SantaComment text={comments[score.beer.id]} />}
+
                                     {/* Expanded Comments View */}
                                     <AnimatePresence>
                                         {expandedBeerId === score.beer.id && (
@@ -338,8 +335,9 @@ export default function Leaderboard() {
                             name={funStats.tasteMaster.name}
                             value={`Snitt smak: ${funStats.tasteMaster.score.toFixed(1)}`}
                             delay={0.1}
-                            onClick={isHost ? () => void playAward("tasteMaster") : undefined}
-                            isLoading={playingAward === "tasteMaster"}
+                            onClick={isHost ? () => void showAward("tasteMaster") : undefined}
+                            commentary={comments.tasteMaster}
+                            disabled={pending}
                         />}
                         {funStats.mouthfeelMaster && <FunFactCard
                             title="Munnfølelsesentusiast"
@@ -348,8 +346,9 @@ export default function Leaderboard() {
                             name={funStats.mouthfeelMaster.name}
                             value={`Snitt munn.: ${funStats.mouthfeelMaster.score.toFixed(1)}`}
                             delay={0.2}
-                            onClick={isHost ? () => void playAward("mouthfeelMaster") : undefined}
-                            isLoading={playingAward === "mouthfeelMaster"}
+                            onClick={isHost ? () => void showAward("mouthfeelMaster") : undefined}
+                            commentary={comments.mouthfeelMaster}
+                            disabled={pending}
                         />}
 
                         {funStats.hater && <FunFactCard title="Kveldens grinebiter" icon={TrendingDown} color="text-red-600" name={funStats.hater.name} value={`${funStats.hater.score}p til ${funStats.hater.beerName}`} delay={0.3} />}
@@ -364,8 +363,9 @@ export default function Leaderboard() {
                             name={funStats.mostConsistent.name}
                             value="Gir jevne karakterer"
                             delay={0.65}
-                            onClick={isHost ? () => void playAward("mostConsistent") : undefined}
-                            isLoading={playingAward === "mostConsistent"}
+                            onClick={isHost ? () => void showAward("mostConsistent") : undefined}
+                            commentary={comments.mostConsistent}
+                            disabled={pending}
                         />}
                         {funStats.chatterbox && <FunFactCard title="Skrivekløe" icon={Star} color="text-cyan-400" name={funStats.chatterbox.name} value={`${funStats.chatterbox.count} kommentarer`} delay={0.7} />}
 
@@ -400,36 +400,36 @@ interface FunFactCardProps {
     value: string;
     delay?: number;
     onClick?: () => void;
-    isLoading?: boolean;
+    commentary?: string;
+    disabled?: boolean;
 }
 
-function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick, isLoading }: FunFactCardProps) {
+function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick, commentary, disabled }: FunFactCardProps) {
     return (
         <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay }}
-            className={`glass rounded-lg p-3 border-l-2 border-current relative overflow-hidden ${onClick ? 'cursor-pointer hover:bg-white/5 transition-colors group' : ''}`}
+            className="glass rounded-lg p-3 border-l-2 border-current relative overflow-hidden"
             style={{ borderColor: 'currentColor' }}
         >
-            {onClick && <button type="button" onClick={onClick} disabled={isLoading} aria-label={`Spill nissekommentar: ${title}`} className="absolute inset-0 z-20 rounded-lg focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-wait" />}
-            {isLoading && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 backdrop-blur-[1px]">
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                </div>
-            )}
-
             <div className={`flex items-center gap-2 mb-1 ${color}`}>
                 <Icon className="w-4 h-4" />
                 <h3 className="font-bold text-xs uppercase tracking-wider">{title}</h3>
-                {onClick && !isLoading && (
-                    <Volume2 className="w-3 h-3 ml-auto opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
-                )}
             </div>
             <div>
                 <div className={`text-base font-bold text-white truncate`}>{name}</div>
                 <div className="text-xs text-slate-400">{value}</div>
             </div>
+            {onClick && (
+                <button type="button" onClick={onClick} disabled={disabled}
+                    aria-label={`Vis nissekommentar for ${title}`}
+                    className="mt-2 inline-flex items-center gap-1.5 rounded border border-white/20 px-2 py-1 text-xs text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50">
+                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                    Vis nissekommentar
+                </button>
+            )}
+            {onClick && <SantaComment text={commentary} />}
         </motion.div>
     );
 }

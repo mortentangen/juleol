@@ -21,6 +21,14 @@ test('optional global profile, two follow-ups, shared across sessions, isolated 
     await page.getByRole('button', { name: /Få et oppfølgingsspørsmål/ }).click();
     await expect(page.locator('#followup-2')).toBeVisible();
     await expect(page.getByRole('button', { name: /Få et oppfølgingsspørsmål/ })).toBeDisabled();
+    const firstQuestion = await page.locator('label[for="followup-1"]').textContent();
+    await page.locator('#followup-2').fill('Dette svaret tilhører det andre spørsmålet.');
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Lag nytt oppfølgingsspørsmål 1' }).click();
+    await expect(page.locator('label[for="followup-1"]')).not.toHaveText(firstQuestion!);
+    await expect(page.locator('#followup-1')).toHaveValue('');
+    await expect(page.locator('#followup-2')).toHaveValue('Dette svaret tilhører det andre spørsmålet.');
+    await page.locator('#followup-1').fill('Kjøpte tre hjelmer til én sykkel.');
     await page.getByRole('button', { name: 'Lagre profil', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
     await page.getByRole('link', { name: /Min nisseprofil/ }).click();
@@ -78,20 +86,21 @@ test('saving failure preserves unsaved input; empty profile can be skipped', asy
     await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
 });
 
-test('host can play simulated award audio; guests cannot start the commentator', async ({ page }) => {
+test('host can reveal an award comment with the keyboard and guests cannot start the commentator', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Anna', exact: true }).click();
     await page.goto(`/session/${session}/leaderboard`);
-    const award = page.getByRole('button', { name: 'Spill nissekommentar: Smaksdommeren' });
+    const award = page.getByRole('button', { name: 'Vis nissekommentar for Smaksdommeren' });
     await award.scrollIntoViewIfNeeded();
     await expect(award).toBeEnabled();
     await award.focus();
     await expect(award).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
+    await expect(page.getByText('Nissen deler ut kveldens utmerkelse.', { exact: false })).toBeVisible();
     await page.goto('/');
     await page.getByRole('button', { name: 'Logg ut' }).click();
     await page.getByRole('button', { name: 'Bjørn', exact: true }).click();
     await page.goto(`/session/${session}/leaderboard`);
-    await expect(page.getByRole('button', { name: 'AI Lyd' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Nissekommentarer', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^Vis nissekommentar for/ })).toHaveCount(0);
 });

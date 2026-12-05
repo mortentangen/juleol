@@ -119,3 +119,68 @@ test('organizer creates and closes, membership requires an open tasting and its 
     } finally { await client.query('rollback'); client.release(); }
     await assert.rejects(asUser(other,"select create_tasting('Smaking',current_date)"), /insufficient_privilege|permission denied/);
 });
+
+test('text commentary preserves cache reservations, existing audio and server-only access', async () => {
+    const client = await pool.connect();
+    try {
+        await client.query('begin');
+        const { rows: [tasting] } = await client.query(
+            "insert into sessions(name,host_id) values ('Kommentarer', $1) returning id", [host],
+        );
+        await client.query('set local role service_role');
+        const reserve = async (key: string) => (await client.query(
+            'select reserve_tasting_audio($1,$2,$3) as reserved', [tasting.id, key, randomUUID()],
+        )).rows[0].reserved;
+        await client.query("insert into tasting_audio(session_id,item,audio) values ($1,'old-audio','bXAz')", [tasting.id]);
+        assert.equal(await reserve('old-audio'), false);
+        assert.equal(await reserve('text'), true);
+        assert.equal(await reserve('text'), false);
+        await client.query("update tasting_audio set reserved_until = now() - interval '1 second' where session_id = $1 and item = 'text'", [tasting.id]);
+        assert.equal(await reserve('text'), true);
+        await client.query("update tasting_audio set commentary = 'Testkommentar', reservation = null where session_id = $1 and item = 'text'", [tasting.id]);
+        await client.query("update tasting_audio set reserved_until = now() - interval '1 second' where session_id = $1 and item = 'text'", [tasting.id]);
+        assert.equal(await reserve('text'), false);
+        assert.deepEqual((await client.query('select audio,commentary from tasting_audio where session_id = $1 order by item', [tasting.id])).rows, [
+            { audio: 'bXAz', commentary: null },
+            { audio: null, commentary: 'Testkommentar' },
+        ]);
+        await client.query('set local role authenticated');
+        await assert.rejects(client.query('select commentary from tasting_audio'), /permission denied/);
+    } finally {
+        await client.query('rollback');
+        client.release();
+    }
+});
+
+test('follow-up regeneration serializes requests and rejects answers to stale questions', async () => {
+    const client = await pool.connect();
+    const oldQuestion = 'Opprinnelig spørsmål?';
+    const oldAnswer = 'Opprinnelig svar.';
+    const token = randomUUID();
+    try {
+        await client.query('begin');
+        await client.query('update roast_profile_followups set question=$1, answer=$2 where user_id=$3 and slot=1', [oldQuestion, oldAnswer, anna]);
+        await client.query('set local role service_role');
+        const reserve = async (slot: number) => (await client.query(
+            'select reserve_roast_followup($1,$2,$3) as slot', [anna, token, slot],
+        )).rows[0].slot;
+        assert.equal(await reserve(1), 1);
+        assert.equal(await reserve(2), null);
+        assert.equal((await client.query('select reserve_roast_followup($1,$2) as slot', [anna, randomUUID()])).rows[0].slot, null);
+        assert.deepEqual((await client.query('select question,answer from roast_profile_followups where user_id=$1 and slot=1', [anna])).rows[0],
+            { question: oldQuestion, answer: oldAnswer });
+        await client.query('update roast_profile_followups set reservation=null,reserved_until=null where user_id=$1 and reservation=$2', [anna, token]);
+        assert.equal(await reserve(1), 1);
+        await client.query("update roast_profile_followups set question='Nytt spørsmål?',answer='',reservation=null,reserved_until=null where user_id=$1 and reservation=$2", [anna, token]);
+        await client.query('set local role authenticated');
+        await client.query("select set_config('request.jwt.claim.sub',$1,true)", [anna]);
+        assert.deepEqual((await client.query('select question,answer from roast_profile_followups where slot=1')).rows[0],
+            { question: 'Nytt spørsmål?', answer: '' });
+        await assert.rejects(client.query('select save_roast_profile($1,$2,$3)', [
+            answers, '', JSON.stringify([{ slot: 1, question: oldQuestion, answer: oldAnswer }]),
+        ]), /Follow-up question has changed/);
+    } finally {
+        await client.query('rollback');
+        client.release();
+    }
+});

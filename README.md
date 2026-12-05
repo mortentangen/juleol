@@ -84,18 +84,27 @@ Start appen med `npm run dev`. I utviklingsmodus velger du én av fire testbruke
 
 ## Nisseprofil og personlige kommentarer
 
-«Min nisseprofil» åpnes fra oversikten eller en smaking. De fire spørsmålene og grensefeltet er valgfrie. Én profil følger brukerens innloggingsidentitet mellom alle smakinger. «Få et oppfølgingsspørsmål» lagrer selve spørsmålet. Arrangøren og gjester som har blitt med i en åpen smaking, får spørsmål basert på svarene i skjemaet. «Lagre profil» lagrer svarene og gjør dem tilgjengelige for nye nissekommentarer. «Tøm profilen» tømmer både grunnsvar, oppfølgingssvar og grenser i én transaksjon. Tidligere kommentarer endres ikke. Oppfølgingsspørsmålene beholdes som to valgfrie felt; tømming starter ikke en ny AI-kvote.
+«Min nisseprofil» åpnes fra oversikten eller en smaking. De fire spørsmålene og grensefeltet er valgfrie. Én profil følger brukerens innloggingsidentitet mellom alle smakinger. «Få et oppfølgingsspørsmål» lagrer selve spørsmålet. Arrangøren og gjester som har blitt med i en åpen smaking, får spørsmål basert på svarene i skjemaet. Profilen har plass til to oppfølgingsspørsmål. «Lag nytt spørsmål» erstatter det valgte spørsmålet og tømmer svaret når det nye spørsmålet er klart. «Lagre profil» lagrer svarene og gjør dem tilgjengelige for nye nissekommentarer. «Tøm profilen» tømmer både grunnsvar, oppfølgingssvar og grenser i én transaksjon. Tidligere kommentarer endres ikke, og oppfølgingsspørsmålene beholdes.
 
-Profiler ligger separat fra de offentlige navnene/avatarene. Bare eieren kan lese og endre svar fra klienten. Bare arrangøren kan starte nissegenerering. Serveren henter vurderinger og profiler for den aktuelle smakingen; resultatlisten mottar kun lyd. Serveren beregner også vinnere av utmerkelser og kobler personene med bruker-ID. Grensefeltet brukes som begrensninger i kommentarene og sendes ikke til modellen for oppfølgingsspørsmål.
+Profiler ligger separat fra de offentlige navnene/avatarene. Bare eieren kan lese og endre svar fra klienten. Bare arrangøren kan starte nissegenerering. Serveren henter vurderinger og profiler for den aktuelle smakingen. Arrangørens resultatliste viser nissens kommentar som tekst ved ølet eller utmerkelsen. Serveren beregner også vinnere av utmerkelser og kobler personene med bruker-ID. Grensefeltet brukes som begrensninger i kommentarene og sendes ikke til modellen for oppfølgingsspørsmål.
 
 Før produksjonsbruk:
 
 1. Kjør `supabase/migrations/20261110204116_nisse_profiles.sql` mot eksisterende Supabase-prosjekt. Dette er en tilleggsmigrasjon til eksisterende skjema og SQL-filer i roten, ikke en full bootstrap av en tom database.
-2. Konfigurer `SUPABASE_SECRET_KEY` (server secret key eller eldre `service_role`-nøkkel) og `OPENAI_API_KEY` i servermiljøet. `SUPABASE_URL` og `SUPABASE_PUBLISHABLE_KEY` kan settes separat; serveren støtter også eksisterende `VITE_SUPABASE_URL` og `VITE_SUPABASE_PUBLISHABLE_KEY`. Hemmelige nøkler skal aldri ha `VITE_`-prefiks.
-3. Valgfrie modellinnstillinger: `OPENAI_AUDIO_MODEL` (standard `gpt-audio-mini`) og `OPENAI_PROFILE_MODEL` (standard `gpt-4.1-mini`). Nøklene skal ikke legges i nettleseren. Den tidligere klientbaserte nøkkeldialogen er fjernet.
-4. Prøv ekte norsk tale og oppfølgingskvalitet med testprofiler før arrangementet.
+2. Konfigurer `SUPABASE_SECRET_KEY` (server secret key eller eldre `service_role`-nøkkel). `SUPABASE_URL` og `SUPABASE_PUBLISHABLE_KEY` kan settes separat. Serveren støtter også eksisterende `VITE_SUPABASE_URL` og `VITE_SUPABASE_PUBLISHABLE_KEY`. Hemmelige nøkler skal aldri ha `VITE_`-prefiks.
+3. Bruk de ventende migrasjonene før du prøver nissekommentarer mot et virkelig Supabase-prosjekt. Produksjonsbygget kjører migrasjonene automatisk. Preview-bygget hopper over dette steget.
+4. Prøv kommentarer og oppfølgingsspørsmål med testprofiler før arrangementet.
 
-I lokal utvikling lagres profilene i den eksisterende nettleseradapteren, med isolasjon mellom testbrukere. Oppfølginger bruker eksempelspørsmål, og nissen spiller en kort testtone. Lokale testidentiteter sendes ikke til OpenAI eller produksjonsdatabasen. Denne adapteren er ikke et sikkerhetsbevis; RLS verifiseres separat mot ekte PostgreSQL.
+Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER` under **Project Settings → Environment Variables** i Vercel. Velg riktig miljø og kjør en ny deploy etter endringer. [Vercels veiledning for miljøvariabler](https://vercel.com/docs/environment-variables/managing-environment-variables)
+
+| `AI_PROVIDER` | Autentisering | Valgfri modellinnstilling |
+| --- | --- | --- |
+| `vercel` (standard) | Vercel OIDC når det er aktivert for prosjektet. En konfigurert `AI_GATEWAY_API_KEY` har forrang. | `AI_GATEWAY_PROFILE_MODEL` |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_PROFILE_MODEL` |
+
+Vercel AI Gateway bruker `anthropic/claude-haiku-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
+
+I lokal utvikling lagres profilene i den eksisterende nettleseradapteren, med isolasjon mellom testbrukere. Oppfølginger og nissekommentarer bruker eksempeltekster. Lokale testidentiteter sendes ikke til AI-leverandørene eller produksjonsdatabasen. Denne adapteren er ikke et sikkerhetsbevis. RLS verifiseres separat mot ekte PostgreSQL.
 
 `npm test` kjører API-tester med simulerte eksterne tjenester og isolerte PostgreSQL-tester av migrasjonen. PostgreSQL starter midlertidig på port 55449 og slettes etterpå. `npm run test:browser` krever at `npm run dev -- --host 127.0.0.1 --port 5178 --strictPort` kjører. Installer nettleseren med `npx playwright install chromium` hvis den mangler. Kjør server og Playwright med utvidede rettigheter ved agentverifisering. Se [verifikasjonsrapporten](docs/nisseprofil-verifikasjon.md).
 

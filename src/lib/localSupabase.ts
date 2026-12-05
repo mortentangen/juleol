@@ -177,7 +177,7 @@ const localClient = {
             return { error: null };
         },
     },
-    rpc: async (name: string, args: { code_input?: string; title?: string; tasting_date?: string; target?: string; base_answers: unknown; forbidden: string; followup_answers: { slot: number; answer: string }[] }) => {
+    rpc: async (name: string, args: { code_input?: string; title?: string; tasting_date?: string; target?: string; base_answers: unknown; forbidden: string; followup_answers: { slot: number; question?: string; answer: string }[] }) => {
         const owner = currentUser()?.id;
         const organizer = owner === localUsers[0].id;
         if (name === 'is_tasting_organizer') return { data: organizer, error: null };
@@ -203,6 +203,9 @@ const localClient = {
         if (index < 0) db.participant_roast_profiles.push(row); else db.participant_roast_profiles[index] = row;
         for (const answer of args.followup_answers) {
             const followup = db.roast_profile_followups.find(f => f.user_id === owner && f.slot === answer.slot);
+            if (answer.question !== undefined && followup?.question !== answer.question) {
+                return { data: null, error: Object.assign(new Error('Oppfølgingsspørsmålet er endret.'), { code: '40001' }) };
+            }
             if (followup) followup.answer = answer.answer;
         }
         localStorage.setItem(DATA_KEY, JSON.stringify(db));

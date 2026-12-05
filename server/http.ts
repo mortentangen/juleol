@@ -4,6 +4,8 @@ export class HttpError extends Error {
     constructor(status: number, message: string) { super(message); this.status = status; }
 }
 export const privateJson = (data: unknown, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+export const gatewayOidcToken = (request: Request) =>
+    process.env.VERCEL === '1' ? request.headers.get('x-vercel-oidc-token') : null;
 export function apiError(error: unknown): Response {
     // Never log profile content, provider payloads, or credentials.
     return privateJson({ error: error instanceof HttpError ? error.message : 'Tjenesten er utilgjengelig. Prøv igjen.' }, error instanceof HttpError ? error.status : 500);

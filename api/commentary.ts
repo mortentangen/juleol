@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { adminClient, apiError, authenticate, HttpError, readBody, uuid } from '../server/http.ts';
-import { generateAudio } from '../server/ai.ts';
+import { adminClient, apiError, authenticate, gatewayOidcToken, HttpError, privateJson, readBody, uuid } from '../server/http.ts';
+import { generateCommentary } from '../server/ai.ts';
 import { calculateLeaderboardStats } from '../src/services/leaderboardService.ts';
 import type { RatingWithRelations } from '../src/types/index.ts';
 import { parseAnswers } from '../shared/roastProfile.ts';
@@ -44,12 +44,12 @@ export async function POST(request: Request): Promise<Response> {
             facts = { kind: 'award', ...award };
             targetIds = [award.winner.userId];
         }
-        const item = JSON.stringify([body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        const item = JSON.stringify(['text', body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
-        const { data: saved, error: cacheError } = await cache.select('audio').eq('session_id', body.sessionId).eq('item', key).maybeSingle();
+        const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();
         if (cacheError) throw cacheError;
-        if (saved?.audio) return new Response(Buffer.from(saved.audio, 'base64'), { headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store' } });
+        if (saved?.commentary) return privateJson({ commentary: saved.commentary });
         const { data: profiles, error: profileError } = await admin.from('participant_roast_profiles').select('user_id,answers,boundaries').in('user_id', targetIds);
         if (profileError) throw profileError;
         const { data: followups, error: followupError } = await admin.from('roast_profile_followups').select('user_id,question,answer').in('user_id', targetIds).not('question', 'is', null);
@@ -63,14 +63,13 @@ export async function POST(request: Request): Promise<Response> {
         if (reserveError) throw reserveError;
         if (!reserved) throw new HttpError(409, 'Kommentaren lages nå. Prøv igjen om litt.');
         try {
-            const audio = await generateAudio({ facts, profiles: contextProfiles });
-            const bytes = Buffer.from(await audio.clone().arrayBuffer());
-            const { error: saveError } = await cache.update({ audio: bytes.toString('base64'), reservation: null, reserved_until: null })
-                .eq('reservation', token).select('item').single();
+            const commentary = await generateCommentary({ facts, profiles: contextProfiles }, gatewayOidcToken(request));
+            const { error: saveError } = await cache.update({ commentary, reservation: null, reserved_until: null })
+                .eq('session_id', body.sessionId).eq('item', key).eq('reservation', token).select('item').single();
             if (saveError) throw saveError;
-            return audio;
+            return privateJson({ commentary });
         } catch (error) {
-            await cache.delete().eq('reservation', token);
+            await cache.delete().eq('session_id', body.sessionId).eq('item', key).eq('reservation', token);
             throw error;
         }
     } catch (error) { return apiError(error); }

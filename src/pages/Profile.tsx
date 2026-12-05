@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { addFollowup, loadProfile, saveProfile } from '../services/profileService';
+import { loadProfile, requestFollowup, saveProfile } from '../services/profileService';
 import { emptyAnswers, MAX_ANSWER_LENGTH, PROFILE_QUESTIONS, type ProfileFollowup, type RoastProfile } from '../../shared/roastProfile';
 
 export default function Profile() {
@@ -51,16 +51,19 @@ export default function Profile() {
         } catch (err) { setError(err instanceof Error ? err.message : 'Kunne ikke lagre profilen.'); }
         finally { setBusy(false); }
     };
-    const followup = async () => {
+    const followup = async (replace?: ProfileFollowup) => {
         if (!profile) return;
+        if (replace?.answer.trim() && !window.confirm('Lage et nytt spørsmål? Svaret på det gamle spørsmålet fjernes når det nye er klart.')) return;
         setBusy(true); setError(''); setNotice('');
         try {
-            const added = await addFollowup(profile.answers, followups);
+            const added = await requestFollowup(profile.answers, followups, replace);
             followupToFocus.current = added.slot;
             setFollowups(previous => [...previous.filter(f => f.slot !== added.slot), added].sort((a, b) => a.slot - b.slot));
+            if (replace) setNotice('Oppfølgingsspørsmålet er erstattet.');
         } catch (err) { setError(err instanceof Error ? err.message : 'Kunne ikke lage et spørsmål. Svarene dine står fortsatt i skjemaet.'); }
         finally { setBusy(false); }
     };
+    const hasBaseAnswers = !!profile && Object.values(profile.answers).some(answer => answer.trim());
     const changed = () => setNotice('');
     return <main className="relative z-10 max-w-2xl mx-auto px-4 py-8 text-slate-100">
         <Link to={back} className="inline-flex items-center min-h-11 text-amber-300 hover:underline">← Tilbake {back === '/' ? 'til oversikten' : 'til smakingen'}</Link>
@@ -82,10 +85,15 @@ export default function Profile() {
                     {followups.map(item => <div key={item.slot}>
                         <label htmlFor={`followup-${item.slot}`} className="block font-medium mb-2">{item.question}</label>
                         <textarea id={`followup-${item.slot}`} rows={3} maxLength={MAX_ANSWER_LENGTH} value={item.answer} onChange={event => { changed(); setFollowups(followups.map(f => f.slot === item.slot ? { ...f, answer: event.target.value } : f)); }} className="w-full rounded-xl bg-slate-800 border border-slate-500 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-amber-400" />
+                        <button type="button" onClick={() => void followup(item)} disabled={!hasBaseAnswers}
+                            aria-label={`Lag nytt oppfølgingsspørsmål ${item.slot}`} aria-describedby="followup-help"
+                            className="mt-1 min-h-11 rounded-lg border border-slate-500 px-3 text-sm text-slate-100 hover:bg-slate-700 disabled:opacity-50">
+                            Lag nytt spørsmål
+                        </button>
                     </div>)}
                     <div>
-                        <button type="button" onClick={() => void followup()} disabled={followups.length >= 2 || !Object.values(profile.answers).some(s => s.trim())} aria-describedby="followup-help" className="min-h-11 px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">Få et oppfølgingsspørsmål ({followups.length}/2)</button>
-                        <p id="followup-help" className="text-sm text-slate-300 mt-2">Nissen lager et spørsmål fra svarene dine.{!organizer && !import.meta.env.DEV && ' Bli med i en åpen smaking for å få oppfølgingsspørsmål.'} Spørsmålet beholdes i profilen, og du velger selv om du vil lagre svarene.{import.meta.env.DEV && ' I lokal utvikling brukes eksempelspørsmål.'}</p>
+                        <button type="button" onClick={() => void followup()} disabled={followups.length >= 2 || !hasBaseAnswers} aria-describedby="followup-help" className="min-h-11 px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">Få et oppfølgingsspørsmål ({followups.length}/2)</button>
+                        <p id="followup-help" className="text-sm text-slate-300 mt-2">Nissen lager et spørsmål fra svarene dine.{!organizer && !import.meta.env.DEV && ' Bli med i en åpen smaking for å få oppfølgingsspørsmål.'} Nye spørsmål lagres med én gang. Når du erstatter et spørsmål, fjernes svaret på det gamle.{import.meta.env.DEV && ' I lokal utvikling brukes eksempelspørsmål.'}</p>
                     </div>
                 </fieldset>
                 <p role="status" aria-live="polite" className="text-emerald-300">{busy ? 'Jobber …' : notice}</p>

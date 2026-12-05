@@ -1,74 +1,50 @@
-import { useState, useEffect, useRef } from 'react';
-import { generateBeerCommentaryAudio, generateFunFactCommentaryAudio } from '../services/openaiService';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { requestCommentary } from '../services/aiService';
 import type { BeerScore } from '../types';
 
 interface Props { sessionId: string; beerScores: BeerScore[]; participantIds: string[]; enabled: boolean }
+type CommentaryTarget = Parameters<typeof requestCommentary>[1];
+
 export function useLiveCommentator({ sessionId, beerScores, participantIds, enabled }: Props) {
     const [liveMode, setLiveMode] = useState(false);
-    const [isPlaying, setIsPlaying] = useState(false);
+    const [comments, setComments] = useState<Record<string, string>>({});
+    const [pending, setPending] = useState(false);
     const [error, setError] = useState('');
-    const [playingAward, setPlayingAward] = useState<string | null>(null);
-    const audioRef = useRef<HTMLAudioElement>(null);
-    const handled = useRef(new Set<string>());
     const processing = useRef(false);
-    const objectUrl = useRef<string | null>(null);
-    const generation = useRef(0);
-    const settlePlayback = useRef<(() => void) | null>(null);
-    const finish = () => {
-        processing.current = false;
-        setIsPlaying(false); setPlayingAward(null);
-        if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-        objectUrl.current = null;
-    };
-    useEffect(() => {
-        // Each mounted session has its own queue; discard late audio after navigation.
-        const lifecycle = generation;
-        const audio = audioRef.current;
-        return () => {
-            lifecycle.current++;
-            audio?.pause();
-            settlePlayback.current?.();
-            if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-        };
-    }, []);
-    const play = async (makeAudio: () => Promise<ArrayBuffer>) => {
-        const current = generation.current;
-        processing.current = true; setIsPlaying(true); setError('');
-        try {
-            const bytes = await makeAudio();
-            if (current !== generation.current) return;
-            const audio = audioRef.current;
-            if (!audio) throw new Error('Lydspilleren er utilgjengelig.');
-            objectUrl.current = URL.createObjectURL(new Blob([bytes], { type: import.meta.env.DEV ? 'audio/wav' : 'audio/mpeg' }));
-            audio.src = objectUrl.current;
-            await new Promise<void>((resolve, reject) => {
-                settlePlayback.current = resolve;
-                audio.onended = () => { finish(); resolve(); };
-                audio.onerror = () => reject(new Error('Kunne ikke spille av lyden. Prøv igjen.'));
-                void audio.play().catch(reject);
-            });
-        } catch (err) {
-            if (current !== generation.current) return;
-            setError(err instanceof Error ? err.message : 'Kunne ikke spille nissens kommentar.');
-            setLiveMode(false); finish(); throw err;
-        }
-    };
-    useEffect(() => {
-        if (!enabled || !liveMode || isPlaying || processing.current || !participantIds.length) return;
-        const next = beerScores.find(score => participantIds.every(id => score.ratings.some(r => r.user_id === id)) && !handled.current.has(`${sessionId}:${score.beer.id}`));
-        if (!next) return;
-        const key = `${sessionId}:${next.beer.id}`;
-        handled.current.add(key);
-        // Playback starts in response to live mode or new completed assessments.
-        void play(() => generateBeerCommentaryAudio(sessionId, next.beer.id)).catch(() => handled.current.delete(key));
-    // play only closes over refs and setters; the queue is driven by these inputs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [sessionId, beerScores, participantIds, enabled, liveMode, isPlaying]);
-    const playAward = async (award: string) => {
+
+    const loadComment = useCallback(async (target: CommentaryTarget) => {
         if (!enabled || processing.current) return;
-        setPlayingAward(award);
-        await play(() => generateFunFactCommentaryAudio(sessionId, award)).catch(() => undefined);
+        processing.current = true;
+        setPending(true);
+        setError('');
+        const key = target.kind === 'beer' ? target.beerId : target.award;
+        try {
+            const text = await requestCommentary(sessionId, target);
+            setComments(previous => ({ ...previous, [key]: text }));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Kunne ikke hente nissens kommentar.');
+            if (target.kind === 'beer') setLiveMode(false);
+        } finally {
+            processing.current = false;
+            setPending(false);
+        }
+    }, [enabled, sessionId]);
+
+    useEffect(() => {
+        if (!enabled || !liveMode || pending || !participantIds.length) return;
+        const next = beerScores.find(score => !comments[score.beer.id] &&
+            participantIds.every(id => score.ratings.some(r => r.user_id === id)));
+        if (!next) return;
+        const queued = window.setTimeout(() => void loadComment({ kind: 'beer', beerId: next.beer.id }), 0);
+        return () => window.clearTimeout(queued);
+    }, [beerScores, comments, enabled, liveMode, loadComment, participantIds, pending]);
+
+    return {
+        liveMode,
+        comments,
+        pending,
+        error,
+        showAward: (award: string) => loadComment({ kind: 'award', award }),
+        toggleLiveMode: () => { setError(''); setLiveMode(value => !value); },
     };
-    return { liveMode, isPlaying, audioRef, error, playingAward, playAward,
-        toggleLiveMode: () => { setError(''); setLiveMode(value => !value); } };
 }

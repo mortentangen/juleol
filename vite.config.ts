@@ -6,7 +6,12 @@ import { GET } from './api/vinmonopolet.ts'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  for (const name of ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'OPENAI_API_KEY', 'OPENAI_AUDIO_MODEL', 'OPENAI_PROFILE_MODEL', 'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY']) {
+  for (const name of [
+    'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY',
+    'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY',
+    'AI_PROVIDER', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'AI_GATEWAY_PROFILE_MODEL',
+    'OPENROUTER_API_KEY', 'OPENROUTER_PROFILE_MODEL',
+  ]) {
     if (env[name] && !process.env[name]) process.env[name] = env[name];
   }
   return {
