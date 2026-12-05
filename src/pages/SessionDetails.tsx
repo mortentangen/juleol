@@ -13,7 +13,7 @@ import { motion } from 'framer-motion';
 
 export default function SessionDetails() {
     const { id } = useParams<{ id: string }>();
-    const { user } = useAuth();
+    const { user, organizer } = useAuth();
     const navigate = useNavigate();
     const [session, setSession] = useState<Session | null>(null);
     const [beers, setBeers] = useState<Beer[]>([]);
@@ -43,7 +43,13 @@ export default function SessionDetails() {
                 .single();
 
             if (sessionError) throw sessionError;
-            setSession(sessionData);
+            const code = organizer ? await supabase.rpc('tasting_code', { target: id }) : null;
+            setSession({ ...sessionData, join_code: sessionData.is_active ? code?.data : null });
+            if (!sessionData.is_active) {
+                setIsAddBeerModalOpen(false);
+                setIsRateModalOpen(false);
+                setIsReorderModalOpen(false);
+            }
             setIsHost(sessionData.host_id === user?.id);
 
             // Fetch beers in this session
@@ -77,12 +83,14 @@ export default function SessionDetails() {
         } finally {
             setLoading(false);
         }
-    }, [id, user]);
+    }, [id, user, organizer]);
 
     useEffect(() => {
         // State updates occur after the asynchronous request completes.
         // eslint-disable-next-line react-hooks/set-state-in-effect
         fetchSessionData();
+        window.addEventListener('focus', fetchSessionData);
+        return () => window.removeEventListener('focus', fetchSessionData);
     }, [fetchSessionData]);
 
     const handleRateClick = (beer: Beer) => {
@@ -156,11 +164,17 @@ export default function SessionDetails() {
                                 </div>
                                 <div className="flex items-center">
                                     <Users className="w-4 h-4 mr-1.5 text-amber-500/70" />
-                                    Kode: <span className="font-mono ml-1.5 text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">{session.join_code}</span>
+                                    {session.join_code && <>Kode: <span className="font-mono ml-1.5 text-amber-500 bg-amber-500/10 px-1.5 py-0.5 rounded">{session.join_code}</span></>}{!session.is_active && "Avsluttet"}
                                 </div>
                             </div>
                         </div>
                         <div className="flex flex-wrap gap-2 sm:gap-3">
+                            {organizer && session.is_active && <button onClick={async () => {
+                                if (!window.confirm('Avslutte smakingen og låse vurderingene?')) return;
+                                const { error } = await supabase.rpc('close_tasting', { target: id });
+                                if (error) window.alert('Kunne ikke avslutte smakingen.');
+                                else await fetchSessionData();
+                            }}>Avslutt smaking</button>}
                             <motion.button
                                 whileHover={{ scale: 1.05 }}
                                 whileTap={{ scale: 0.95 }}
@@ -174,6 +188,7 @@ export default function SessionDetails() {
                             <motion.button
                                 whileHover={{ scale: 1.05 }}
                                 whileTap={{ scale: 0.95 }}
+                                disabled={!session.is_active}
                                 onClick={() => setIsReorderModalOpen(true)}
                                 className="flex items-center px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-lg font-medium transition-colors border border-white/10 shadow-lg"
                             >
@@ -183,6 +198,7 @@ export default function SessionDetails() {
                             <motion.button
                                 whileHover={{ scale: 1.05 }}
                                 whileTap={{ scale: 0.95 }}
+                                disabled={!session.is_active}
                                 onClick={() => setIsAddBeerModalOpen(true)}
                                 className="flex items-center px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white rounded-lg font-medium shadow-lg shadow-amber-500/20 transition-all"
                             >
@@ -192,6 +208,7 @@ export default function SessionDetails() {
                         </div>
                     </div>
 
+                    <Link to={`/profile?session=${id}`} className="block mt-4 p-3 rounded-lg border border-amber-500/30 text-amber-300 hover:bg-slate-800">Min nisseprofil → <span className="text-sm text-slate-300">Gi nissen litt materiale. Alle spørsmål er valgfrie.</span></Link>
                     {/* Contributor Filters */}
                     <div className="mt-4 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                         <button
@@ -264,7 +281,8 @@ export default function SessionDetails() {
                                 <h3 className="text-xl font-bold text-white mb-2">Ingen øl lagt til ennå</h3>
                                 <p className="text-slate-300 mb-8">Legg til noen øl for å starte smakingen!</p>
                                 <button
-                                    onClick={() => setIsAddBeerModalOpen(true)}
+                                    disabled={!session.is_active}
+                                onClick={() => setIsAddBeerModalOpen(true)}
                                     className="inline-flex items-center px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl transition-colors font-medium border border-white/10"
                                 >
                                     <Plus className="w-5 h-5 mr-2" />
@@ -290,8 +308,8 @@ export default function SessionDetails() {
                                     beer={beer}
                                     index={index}
                                     refreshTrigger={ratingUpdateTrigger}
-                                    onRate={() => handleRateClick(beer)}
-                                    onDelete={isHost ? () => handleDeleteBeer(beer.id) : undefined}
+                                    onRate={session.is_active ? () => handleRateClick(beer) : undefined}
+                                    onDelete={session.is_active && isHost ? () => handleDeleteBeer(beer.id) : undefined}
                                 />
                             ))}
                         </div>

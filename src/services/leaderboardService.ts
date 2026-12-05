@@ -1,12 +1,12 @@
-import { FUN_FACT_THRESHOLDS } from '../constants';
-import { getDisplayName } from '../utils/displayName';
+import { FUN_FACT_THRESHOLDS } from '../constants.ts';
+import { getDisplayName } from '../utils/displayName.ts';
 import type {
     BeerScore,
     FunStats,
     LeaderboardData,
     RatingWithRelations,
     FilterCriteria
-} from '../types';
+} from '../types/index.ts';
 
 export function calculateLeaderboardStats(ratings: RatingWithRelations[], filterCriteria: FilterCriteria): LeaderboardData {
 
@@ -113,6 +113,7 @@ export function calculateLeaderboardStats(ratings: RatingWithRelations[], filter
     // Process Beer Scores for display
     const scores = Array.from(beerMap.values()).map((score) => ({
         ...score,
+        avgScore: score.avgScore / score.ratingCount,
         avgTaste: score.avgTaste / score.ratingCount,
         avgMouthfeel: score.avgMouthfeel / score.ratingCount,
         avgOverall: score.avgOverall / score.ratingCount,
@@ -155,18 +156,18 @@ export function calculateLeaderboardStats(ratings: RatingWithRelations[], filter
 
     // 1. Smaksdommeren (Highest avg taste)
     const tasteMaster = [...stats].sort((a, b) => b.avgTaste - a.avgTaste)[0];
-    if (tasteMaster) newFunStats.tasteMaster = { name: tasteMaster.name, score: tasteMaster.avgTaste };
+    if (tasteMaster) newFunStats.tasteMaster = { userId: tasteMaster.userId, name: tasteMaster.name, score: tasteMaster.avgTaste };
 
     // 2. Munnfølelsesentusiasten
     const mouthfeelMaster = [...stats].sort((a, b) => b.avgMouthfeel - a.avgMouthfeel)[0];
-    if (mouthfeelMaster) newFunStats.mouthfeelMaster = { name: mouthfeelMaster.name, score: mouthfeelMaster.avgMouthfeel };
+    if (mouthfeelMaster) newFunStats.mouthfeelMaster = { userId: mouthfeelMaster.userId, name: mouthfeelMaster.name, score: mouthfeelMaster.avgMouthfeel };
 
     // 3. Hater (Lowest single score)
-    let currentHater: { name: string; beerName: string; score: number } | null = null;
+    let currentHater: { userId: string; name: string; beerName: string; score: number } | null = null;
     stats.forEach(s => {
         if (s.lowestScore) {
             if (!currentHater || s.lowestScore.score < currentHater.score) {
-                currentHater = { name: s.name, ...s.lowestScore };
+                currentHater = { userId: s.userId, name: s.name, ...s.lowestScore };
             }
         }
     });
@@ -174,26 +175,26 @@ export function calculateLeaderboardStats(ratings: RatingWithRelations[], filter
 
     // 4. Lover (Most perfect scores)
     const lover = [...stats].sort((a, b) => b.perfectScores - a.perfectScores)[0];
-    if (lover && lover.perfectScores > 0) newFunStats.lover = { name: lover.name, count: lover.perfectScores };
+    if (lover && lover.perfectScores > 0) newFunStats.lover = { userId: lover.userId, name: lover.name, count: lover.perfectScores };
 
     // 5. Chatterbox
     const chatter = [...stats].sort((a, b) => b.comments - a.comments)[0];
-    if (chatter && chatter.comments > 0) newFunStats.chatterbox = { name: chatter.name, count: chatter.comments };
+    if (chatter && chatter.comments > 0) newFunStats.chatterbox = { userId: chatter.userId, name: chatter.name, count: chatter.comments };
 
     // 6. Maverick / Berg-og-dal-bane (Highest Standard Deviation)
     // Filter out people with few votes to avoid skewing
     const qualifiedStats = stats.filter(s => s.ratingCount >= FUN_FACT_THRESHOLDS.MIN_VOTES_FOR_MAVERICK);
     const maverick = [...qualifiedStats].sort((a, b) => b.stdDev - a.stdDev)[0];
-    if (maverick && maverick.stdDev > 0) newFunStats.maverick = { name: maverick.name, deviation: maverick.stdDev };
+    if (maverick && maverick.stdDev > 0) newFunStats.maverick = { userId: maverick.userId, name: maverick.name, deviation: maverick.stdDev };
 
     // 7. Hipster (Highest Total Deviation from Consensus)
     // This person disagrees with the group average the most (up or down)
     const hipster = [...qualifiedStats].sort((a, b) => b.totalDeviations - a.totalDeviations)[0];
-    if (hipster && hipster.totalDeviations > 0) newFunStats.hipster = { name: hipster.name, score: hipster.totalDeviations };
+    if (hipster && hipster.totalDeviations > 0) newFunStats.hipster = { userId: hipster.userId, name: hipster.name, score: hipster.totalDeviations };
 
     // 8. Jevneste dommer (Lowest standard deviation across the rater's beer scores)
     const mostConsistent = [...qualifiedStats].sort((a, b) => a.stdDev - b.stdDev)[0];
-    if (mostConsistent) newFunStats.mostConsistent = { name: mostConsistent.name, consistency: mostConsistent.stdDev };
+    if (mostConsistent) newFunStats.mostConsistent = { userId: mostConsistent.userId, name: mostConsistent.name, consistency: mostConsistent.stdDev };
 
     return {
         beerScores: sortedScores,

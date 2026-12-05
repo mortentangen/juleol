@@ -17,12 +17,14 @@ type Row = Record<string, unknown>;
 type Database = Record<string, Row[]>;
 const emptyDatabase = (): Database => ({
     profiles: localUsers.map(user => ({ id: user.id, full_name: user.user_metadata.full_name, avatar_url: null })),
-    sessions: [], session_participants: [], beers: [], session_beers: [], ratings: [],
+    sessions: [], session_participants: [], beers: [], session_beers: [], ratings: [], participant_roast_profiles: [], roast_profile_followups: [],
 });
 const readDatabase = (): Database => {
     let db: Database;
     try { db = JSON.parse(localStorage.getItem(DATA_KEY) || 'null') || emptyDatabase(); }
     catch { db = emptyDatabase(); }
+    db.participant_roast_profiles ??= [];
+    db.roast_profile_followups ??= [];
     const seedKey = 'juleol.local.scoreboard-demo-created';
     if (!localStorage.getItem(seedKey)) {
         const sessionId = '655ee20c-fa56-4ded-a656-f0fb10112a9b';
@@ -59,7 +61,7 @@ export function signInLocal(userId: string) {
 class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> {
     private table: string;
     private filters: ((row: Row, db: Database) => boolean)[] = [];
-    private operation: 'select' | 'insert' | 'upsert' | 'delete' = 'select';
+    private operation: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select';
     private values: Row[] = [];
     private conflict: string[] = [];
     private selection = '';
@@ -75,6 +77,7 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
         this.operation = 'upsert'; this.values = Array.isArray(values) ? values : [values];
         this.conflict = options?.onConflict?.split(',') ?? ['id']; return this;
     }
+    update(values: Row) { this.operation = 'update'; this.values = [values]; return this; }
     delete() { this.operation = 'delete'; return this; }
     eq(column: string, value: unknown) {
         this.filters.push((row, db) => column === 'session_participants.user_id'
@@ -97,9 +100,23 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
 
     private execute(): { data: unknown; error: Error | null } {
         const db = readDatabase();
+        const isPrivate = ['participant_roast_profiles', 'roast_profile_followups'].includes(this.table);
+        const owner = currentUser()?.id;
+        if (isPrivate && (!owner || this.values.some(value => value.user_id && value.user_id !== owner))) return { data: null, error: new Error('Ingen tilgang') };
         const table = db[this.table];
         if (!table) return { data: null, error: new Error(`Ukjent tabell: ${this.table}`) };
-        const matches = (row: Row) => this.filters.every(filter => filter(row, db));
+        const visible = (row: Row) => {
+            if (owner === localUsers[0].id || !['sessions', 'session_participants', 'ratings', 'session_beers'].includes(this.table)) return true;
+            const target = this.table === 'sessions' ? row.id : row.session_id;
+            return db.session_participants.some(p => p.user_id === owner && p.session_id === target);
+        };
+        const matches = (row: Row) => visible(row) && (!isPrivate || row.user_id === owner) && this.filters.every(filter => filter(row, db));
+        if (this.operation !== 'select' && ['ratings', 'session_beers'].includes(this.table)) {
+            const affected = ['insert', 'upsert'].includes(this.operation) ? this.values : table.filter(matches);
+            if (affected.some(row => !visible(row) || !db.sessions.find(s => s.id === row.session_id)?.is_active)) {
+                return { data: null, error: new Error('Smakingen er avsluttet eller utilgjengelig.') };
+            }
+        }
         let rows: Row[];
         if (this.operation === 'insert' || this.operation === 'upsert') {
             rows = this.values.map(value => {
@@ -113,6 +130,9 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
                 if (this.table === 'session_beers') row.sorting_order ??= 0;
                 table.push(row); return row;
             });
+        } else if (this.operation === 'update') {
+            rows = table.filter(matches);
+            rows.forEach(row => Object.assign(row, this.values[0]));
         } else if (this.operation === 'delete') {
             rows = table.filter(matches);
             db[this.table] = table.filter(row => !matches(row));
@@ -156,6 +176,37 @@ const localClient = {
             authListeners.forEach(listener => listener('SIGNED_OUT', null));
             return { error: null };
         },
+    },
+    rpc: async (name: string, args: { code_input?: string; title?: string; tasting_date?: string; target?: string; base_answers: unknown; forbidden: string; followup_answers: { slot: number; answer: string }[] }) => {
+        const owner = currentUser()?.id;
+        const organizer = owner === localUsers[0].id;
+        if (name === 'is_tasting_organizer') return { data: organizer, error: null };
+        const sessions = readDatabase().sessions;
+        if (name === 'join_tasting' && owner) {
+            const tasting = sessions.find(s => s.is_active && s.join_code === args.code_input);
+            if (!tasting) return { data: false, error: null };
+            const db = readDatabase();
+            if (!db.session_participants.some(p => p.session_id === tasting.id && p.user_id === owner)) {
+                await localClient.from('session_participants').insert({ session_id: tasting.id, user_id: owner });
+            }
+            return { data: true, error: null };
+        }
+        if (organizer && name === 'create_tasting') return await localClient.from('sessions').insert({
+            name: args.title, date: args.tasting_date, host_id: owner, join_code: crypto.randomUUID().slice(0,6).toUpperCase()
+        });
+        if (organizer && name === 'tasting_code') return { data: sessions.find(s => s.id === args.target)?.join_code, error: null };
+        if (organizer && name === 'close_tasting') return await localClient.from('sessions').update({ is_active: false }).eq('id', args.target);
+        if (name !== 'save_roast_profile' || !owner) return { data: null, error: new Error('Ingen tilgang') };
+        const db = readDatabase();
+        const row = { user_id: owner, question_version: 1, answers: args.base_answers, boundaries: args.forbidden, updated_at: new Date().toISOString() };
+        const index = db.participant_roast_profiles.findIndex(p => p.user_id === owner);
+        if (index < 0) db.participant_roast_profiles.push(row); else db.participant_roast_profiles[index] = row;
+        for (const answer of args.followup_answers) {
+            const followup = db.roast_profile_followups.find(f => f.user_id === owner && f.slot === answer.slot);
+            if (followup) followup.answer = answer.answer;
+        }
+        localStorage.setItem(DATA_KEY, JSON.stringify(db));
+        return { data: null, error: null };
     },
     from: (table: string) => new LocalQuery(table),
     channel: () => {

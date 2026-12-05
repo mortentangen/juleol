@@ -39,7 +39,7 @@ export default function SessionCard({ session, index = 0 }: SessionCardProps) {
                             )}
                         </div>
                         <p className="text-slate-300 text-sm mt-1">
-                            Kode: <span className="font-mono text-amber-500">{session.join_code}</span>
+                            {session.is_active ? 'Åpen' : 'Avsluttet'}
                         </p>
                     </div>
                     <div className="flex items-center">

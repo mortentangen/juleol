@@ -22,18 +22,7 @@ export default function CreateSessionModal({ isOpen, onClose, onSessionCreated }
 
         setLoading(true);
         try {
-            // Generate a random 6-character code
-            const joinCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-
-            const { error } = await supabase
-                .from('sessions')
-                .insert({
-                    name,
-                    date,
-                    host_id: user.id,
-                    join_code: joinCode,
-                });
-
+            const { error } = await supabase.rpc('create_tasting', { title: name, tasting_date: date });
             if (error) throw error;
 
             onSessionCreated();

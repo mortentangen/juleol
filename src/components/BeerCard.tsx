@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react';
 
 interface BeerCardProps {
     beer: Beer;
-    onRate: () => void;
+    onRate?: () => void;
     onDelete?: () => void;
     index?: number;
     refreshTrigger?: number;

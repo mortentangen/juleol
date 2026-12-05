@@ -1,0 +1,97 @@
+import { test, expect } from '@playwright/test';
+const session = '655ee20c-fa56-4ded-a656-f0fb10112a9b';
+
+test('optional global profile, two follow-ups, shared across sessions, isolated between users and clearable', async ({ page }, info) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Anna', exact: true }).click();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await expect(page.getByRole('heading', { name: 'Min nisseprofil' })).toBeVisible();
+    await expect(page.getByRole('textbox')).toHaveCount(5);
+    await expect(page.getByRole('textbox').first()).not.toHaveAttribute('required');
+    await page.getByRole('button', { name: 'Lagre profil', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await page.locator('#teasing').fill('Jeg kjøper stadig mer sykkelutstyr.');
+    await page.locator('#boundaries').fill('Familie og helse');
+    await page.getByRole('button', { name: /Få et oppfølgingsspørsmål/ }).click();
+    await expect(page.locator('#followup-1')).toBeVisible();
+    await page.locator('#followup-1').fill('Kjøpte tre hjelmer til én sykkel.');
+    await page.getByRole('button', { name: /Få et oppfølgingsspørsmål/ }).click();
+    await expect(page.locator('#followup-2')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Få et oppfølgingsspørsmål/ })).toBeDisabled();
+    await page.getByRole('button', { name: 'Lagre profil', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await expect(page.locator('#followup-1')).toHaveValue('Kjøpte tre hjelmer til én sykkel.');
+    await expect(page.locator('#talent')).toHaveValue('');
+    await page.screenshot({ path: `docs/screenshots/profile-${info.project.name}.png`, fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+    await page.goto(`/session/${session}`);
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await expect(page.locator('#teasing')).toHaveValue('Jeg kjøper stadig mer sykkelutstyr.');
+    await page.getByRole('button', { name: 'Lagre profil', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/session/${session}$`));
+    await page.getByRole('link', { name: 'Tilbake til oversikten' }).click();
+    await page.getByRole('button', { name: 'Ny ølsmaking', exact: true }).click();
+    await page.getByLabel('Navn', { exact: true }).fill('En ny smaking');
+    await page.getByRole('button', { name: 'Opprett', exact: true }).click();
+    await page.getByText('En ny smaking', { exact: true }).click();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await expect(page.locator('#teasing')).toHaveValue('Jeg kjøper stadig mer sykkelutstyr.');
+    await page.getByRole('link', { name: 'Tilbake til smakingen' }).click();
+    await page.getByRole('link', { name: 'Tilbake til oversikten' }).click();
+    await page.getByRole('button', { name: 'Logg ut' }).click();
+    await page.getByRole('button', { name: 'Bjørn', exact: true }).click();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await expect(page.locator('#teasing')).toHaveValue('');
+    await expect(page.locator('#boundaries')).toHaveValue('');
+    await page.getByRole('link', { name: 'Tilbake til oversikten' }).click();
+    await page.getByRole('button', { name: 'Logg ut' }).click();
+    await page.getByRole('button', { name: 'Anna', exact: true }).click();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Tøm profilen' }).click();
+    await expect(page.getByRole('status')).toContainText('Alle svar og grenser er tømt');
+    await page.reload();
+    for (const field of await page.getByRole('textbox').all()) await expect(field).toHaveValue('');
+    expect(pageErrors).toEqual([]);
+});
+
+test('saving failure preserves unsaved input; empty profile can be skipped', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Anna', exact: true }).click();
+    await page.getByRole('link', { name: /Min nisseprofil/ }).click();
+    await page.locator('#passion').fill('Sjakk');
+    await page.evaluate(() => {
+        const original = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+            if (key === 'juleol.local.data') throw new Error('Simulert lagringsfeil');
+            original.call(this, key, value);
+        };
+    });
+    await page.getByRole('button', { name: 'Lagre profil', exact: true }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.locator('#passion')).toHaveValue('Sjakk');
+    await page.getByRole('link', { name: 'Hopp over / tilbake' }).click();
+    await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
+});
+
+test('host can play simulated award audio; guests cannot start the commentator', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Anna', exact: true }).click();
+    await page.goto(`/session/${session}/leaderboard`);
+    const award = page.getByRole('button', { name: 'Spill nissekommentar: Smaksdommeren' });
+    await award.scrollIntoViewIfNeeded();
+    await expect(award).toBeEnabled();
+    await award.focus();
+    await expect(award).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Logg ut' }).click();
+    await page.getByRole('button', { name: 'Bjørn', exact: true }).click();
+    await page.goto(`/session/${session}/leaderboard`);
+    await expect(page.getByRole('button', { name: 'AI Lyd' })).toBeDisabled();
+});

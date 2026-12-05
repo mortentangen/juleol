@@ -81,3 +81,36 @@ Kjør katalogtestene med `npm test` (krever Node.js med innebygd TypeScript-stø
 ## Lokal utvikling
 
 Start appen med `npm run dev`. I utviklingsmodus velger du én av fire testbrukere på innloggingssiden. Smakinger, øl og vurderinger lagres i nettleserens lokale lagring og deles mellom testbrukerne i samme nettleser. De sendes ikke til Supabase. Slett nettstedets lokale lagring for å nullstille testdataene. I produksjonsbygget brukes fortsatt Google-innlogging og Supabase.
+
+## Nisseprofil og personlige kommentarer
+
+«Min nisseprofil» åpnes fra oversikten eller en smaking. De fire spørsmålene og grensefeltet er valgfrie. Én profil følger brukerens innloggingsidentitet mellom alle smakinger. «Få et oppfølgingsspørsmål» lagrer selve spørsmålet. Arrangøren og gjester som har blitt med i en åpen smaking, får spørsmål basert på svarene i skjemaet. «Lagre profil» lagrer svarene og gjør dem tilgjengelige for nye nissekommentarer. «Tøm profilen» tømmer både grunnsvar, oppfølgingssvar og grenser i én transaksjon. Tidligere kommentarer endres ikke. Oppfølgingsspørsmålene beholdes som to valgfrie felt; tømming starter ikke en ny AI-kvote.
+
+Profiler ligger separat fra de offentlige navnene/avatarene. Bare eieren kan lese og endre svar fra klienten. Bare arrangøren kan starte nissegenerering. Serveren henter vurderinger og profiler for den aktuelle smakingen; resultatlisten mottar kun lyd. Serveren beregner også vinnere av utmerkelser og kobler personene med bruker-ID. Grensefeltet brukes som begrensninger i kommentarene og sendes ikke til modellen for oppfølgingsspørsmål.
+
+Før produksjonsbruk:
+
+1. Kjør `supabase/migrations/20261110204116_nisse_profiles.sql` mot eksisterende Supabase-prosjekt. Dette er en tilleggsmigrasjon til eksisterende skjema og SQL-filer i roten, ikke en full bootstrap av en tom database.
+2. Konfigurer `SUPABASE_SECRET_KEY` (server secret key eller eldre `service_role`-nøkkel) og `OPENAI_API_KEY` i servermiljøet. `SUPABASE_URL` og `SUPABASE_PUBLISHABLE_KEY` kan settes separat; serveren støtter også eksisterende `VITE_SUPABASE_URL` og `VITE_SUPABASE_PUBLISHABLE_KEY`. Hemmelige nøkler skal aldri ha `VITE_`-prefiks.
+3. Valgfrie modellinnstillinger: `OPENAI_AUDIO_MODEL` (standard `gpt-audio-mini`) og `OPENAI_PROFILE_MODEL` (standard `gpt-4.1-mini`). Nøklene skal ikke legges i nettleseren. Den tidligere klientbaserte nøkkeldialogen er fjernet.
+4. Prøv ekte norsk tale og oppfølgingskvalitet med testprofiler før arrangementet.
+
+I lokal utvikling lagres profilene i den eksisterende nettleseradapteren, med isolasjon mellom testbrukere. Oppfølginger bruker eksempelspørsmål, og nissen spiller en kort testtone. Lokale testidentiteter sendes ikke til OpenAI eller produksjonsdatabasen. Denne adapteren er ikke et sikkerhetsbevis; RLS verifiseres separat mot ekte PostgreSQL.
+
+`npm test` kjører API-tester med simulerte eksterne tjenester og isolerte PostgreSQL-tester av migrasjonen. PostgreSQL starter midlertidig på port 55449 og slettes etterpå. `npm run test:browser` krever at `npm run dev -- --host 127.0.0.1 --port 5178 --strictPort` kjører. Installer nettleseren med `npx playwright install chromium` hvis den mangler. Kjør server og Playwright med utvidede rettigheter ved agentverifisering. Se [verifikasjonsrapporten](docs/nisseprofil-verifikasjon.md).
+
+## Tilgang til smakinger
+
+Tilgangsmigrasjonen i `supabase/migrations/20261205000100_tasting_access.sql` knytter arrangørrollen til bruker-ID-en for den bekreftede kontoen morten.tangen@gmail.com og flytter eksisterende koder til en privat tabell. Arrangøren finner koden inne på smakingen. Deltakere logger inn og bruker koden for å bli med. Avslutt smaking låser vurderingene og stenger for nye deltakere. Arrangøren kan fortsatt spille av kommentarer. Gjester som har blitt med i en åpen smaking, kan få opptil to AI-genererte oppfølgingsspørsmål per profil. Bare arrangøren kan generere nissekommentarer.
+
+
+## Produksjonssetting
+
+Push til `master` starter produksjonsdeploy via Vercels Git-integrasjon. Vercel bygger appen først og kjører deretter ventende Supabase-migrasjoner. En migreringsfeil stopper bygget. Preview-deploys hopper over databasesteget.
+
+1. Sjekk at Vercel-prosjektet bruker `master` som produksjonsgren og eksponerer systemvariablene, inkludert `VERCEL_ENV`.
+2. Under **Settings → Environment Variables** i Vercel legger du til `SUPABASE_DB_URL` som en sensitiv variabel kun for **Production**. Bruk tilkoblingsstrengen fra **Connect → Session pooler** i Supabase-prosjektet som produksjonsappen bruker. Sett inn databasepassordet og prosentkod spesialtegn i passordet.
+
+Før første produksjonsdeploy må databasen ha den eksisterende grunnstrukturen fra rotens SQL-filer og en bekreftet konto for arrangøren. Supabase registrerer migrasjonene fra `supabase/migrations/` som er kjørt, slik at senere deploys bare kjører nye filer.
+
+Hvis publisering feiler etter at databasen er oppdatert, kjør releasen på nytt. Ved første overgang kan enkelte handlinger i den gamle appen være utilgjengelige i tidsrommet mellom disse stegene.

@@ -26,51 +26,12 @@ export default function JoinSessionModal({ isOpen, onClose, onSessionJoined }: J
         try {
             const code = joinCode.trim().toUpperCase();
 
-            // Find session by join code
-            const { data: session, error: sessionError } = await supabase
-                .from('sessions')
-                .select('id, host_id, name')
-                .eq('join_code', code)
-                .single();
-
-            if (sessionError || !session) {
-                setError('Ugyldig kode. Vennligst sjekk og prøv igjen.');
-                setLoading(false);
+            const { data, error } = await supabase.rpc('join_tasting', { code_input: code });
+            if (error) throw error;
+            if (!data) {
+                setError('Kontroller koden og at smakingen er åpen. Ved mange forsøk, vent ti minutter.');
                 return;
             }
-
-            // Check if user is already the host
-            if (session.host_id === user.id) {
-                setError('Du er allerede vert for denne smakingen.');
-                setLoading(false);
-                return;
-            }
-
-            // Check if user has already joined
-            const { data: existing } = await supabase
-                .from('session_participants')
-                .select('*')
-                .eq('session_id', session.id)
-                .eq('user_id', user.id)
-                .single();
-
-            if (existing) {
-                setError('Du har allerede blitt med i denne smakingen.');
-                setLoading(false);
-                return;
-            }
-
-            // Join the session
-            const { error: joinError } = await supabase
-                .from('session_participants')
-                .insert({
-                    session_id: session.id,
-                    user_id: user.id,
-                });
-
-            if (joinError) throw joinError;
-
-            // Success!
             onSessionJoined();
             onClose();
             setJoinCode('');

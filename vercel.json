@@ -1,4 +1,5 @@
 {
+    "buildCommand": "npm run build && bash scripts/migrate-production.sh",
     "rewrites": [
         {
             "source": "/((?!api/).*)",

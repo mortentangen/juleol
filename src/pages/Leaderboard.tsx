@@ -8,20 +8,8 @@ import { calculateLeaderboardStats } from '../services/leaderboardService';
 import type { BeerScore, VoterStats, FunStats, RatingWithRelations, FilterCriteria } from '../types';
 import TalkingSanta from '../components/TalkingSanta';
 import { useLiveCommentator } from '../hooks/useLiveCommentator';
-import ApiKeyModal from '../components/ApiKeyModal';
+import { useAuth } from '../context/AuthContext';
 
-interface FunFactCardProps {
-    title: string;
-    icon: React.ElementType;
-    color: string;
-    name: string;
-    value: string;
-    delay?: number;
-}
-
-import { generateFunFactCommentaryAudio } from '../services/openaiService';
-
-// ... interface FunFactCardProps moved to bottom or kept here, but I need to ensure Leaderboard is exported default
 export default function Leaderboard() {
     const { id } = useParams<{ id: string }>();
     const [sessionName, setSessionName] = useState('');
@@ -30,14 +18,14 @@ export default function Leaderboard() {
     const [funStats, setFunStats] = useState<FunStats>({});
     const [filterCriteria, setFilterCriteria] = useState<FilterCriteria>('all');
     const [loading, setLoading] = useState(true);
-    const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
+    const { organizer } = useAuth();
+    const [isHost, setIsHost] = useState(false);
+    const [participantIds, setParticipantIds] = useState<string[]>([]);
     const [expandedBeerId, setExpandedBeerId] = useState<string | null>(null);
 
     // AI Live Commentator Hook
-    const { liveMode, toggleLiveMode, isPlaying, audioRef } = useLiveCommentator({
-        beerScores,
-        voterStats,
-        onApiKeyMissing: () => setIsApiKeyModalOpen(true)
+    const { liveMode, toggleLiveMode, isPlaying, audioRef, error: audioError, playingAward, playAward } = useLiveCommentator({
+        sessionId: id || '', beerScores, participantIds, enabled: isHost,
     });
 
     const fetchLeaderboardData = useCallback(async () => {
@@ -46,11 +34,16 @@ export default function Leaderboard() {
         try {
             const { data: session } = await supabase
                 .from('sessions')
-                .select('name')
+                .select('name,host_id')
                 .eq('id', id)
                 .single();
 
-            if (session) setSessionName(session.name);
+            if (session) {
+                setSessionName(session.name);
+                setIsHost(organizer);
+                const { data: participants } = await supabase.from('session_participants').select('user_id').eq('session_id', id);
+                setParticipantIds([...new Set([session.host_id, ...(participants || []).map(p => p.user_id as string)])]);
+            }
 
             const { data: ratings } = await supabase
                 .from('ratings')
@@ -75,12 +68,9 @@ export default function Leaderboard() {
         } finally {
             setLoading(false);
         }
-    }, [id, filterCriteria]);
+    }, [id, filterCriteria, organizer]);
 
-    // ... (rest of component, skipping to the select part)
 
-    // Use replace_file_content smartly. I don't want to replace huge chunks if I can avoid it.
-    // I will split this.
 
 
     useEffect(() => {
@@ -113,56 +103,6 @@ export default function Leaderboard() {
         };
     }, [id, filterCriteria, fetchLeaderboardData]);
 
-    const [playingFunFact, setPlayingFunFact] = useState<string | null>(null);
-
-    const handleFunFactClick = async (title: string, name: string, value: string) => {
-        if (playingFunFact) return; // Prevent multiple
-        if (!liveMode) {
-            // Optional: Alert user to turn on live mode? Or just play anyway?
-            // Let's just play anyway but need API key
-        }
-
-        const apiKey = localStorage.getItem('openai_api_key') || import.meta.env.VITE_OPENAI_API_KEY;
-
-        if (!apiKey) {
-            setIsApiKeyModalOpen(true);
-            return;
-        }
-
-        try {
-            setPlayingFunFact(title);
-
-            // Generate audio
-            const audioBuffer = await generateFunFactCommentaryAudio(apiKey, title, name, value);
-
-            // Play it
-            const blob = new Blob([audioBuffer], { type: 'audio/mpeg' });
-            const url = URL.createObjectURL(blob);
-
-            if (audioRef.current) {
-                audioRef.current.src = url;
-                audioRef.current.play();
-                audioRef.current.onended = () => {
-                    setPlayingFunFact(null);
-                    URL.revokeObjectURL(url);
-                };
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : 'Ukjent feil';
-            console.error("Failed to play fun fact audio", error);
-            setPlayingFunFact(null);
-
-            // If unauthorized/invalid key, prompt to enter new one
-            if (message.includes('401') || message.toLowerCase().includes('api key')) {
-                alert("API-nøkkelen ser ut til å være ugyldig. Vennligst legg inn på nytt.");
-                localStorage.removeItem('openai_api_key'); // Clear bad key
-                setIsApiKeyModalOpen(true);
-            } else {
-                alert(`Feil ved generering av lyd: ${message}`);
-            }
-        }
-    };
-
     const getRankEmoji = (index: number) => {
         if (index === 0) return '🥇';
         if (index === 1) return '🥈';
@@ -186,6 +126,8 @@ export default function Leaderboard() {
 
     return (
         <div className="min-h-screen pb-8">
+            {audioError && <p role="alert" className="relative z-50 p-4 bg-slate-900 text-red-300">{audioError}</p>}
+            {import.meta.env.DEV && <p className="relative z-10 px-4 py-2 text-sm text-slate-300">Lokal prøve: nissen spiller en testtone. Ingen AI-kall sendes.</p>}
             <header className="scoreboard-header relative z-40">
                 <div className="scoreboard-header-inner max-w-[1100px] mx-auto px-3 sm:px-4">
                     <div className="scoreboard-header-row">
@@ -214,11 +156,12 @@ export default function Leaderboard() {
                             {/* Live Mode Toggle */}
                             <button
                                 onClick={toggleLiveMode}
+                                disabled={!isHost}
                                 className={`scoreboard-header-control flex items-center gap-1.5 text-sm font-semibold transition-all ${liveMode
                                     ? 'border-red-500/60 text-red-300 animate-pulse'
                                     : 'text-slate-100 hover:bg-white/15'
                                     }`}
-                                title={liveMode ? "Live Kommentator PÅ" : "Skru på Live Kommentator"}
+                                title={!isHost ? "Bare verten kan starte nissen" : liveMode ? "Live Kommentator PÅ" : "Skru på Live Kommentator"}
                             >
                                 {liveMode ? <Radio className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                                 <span>{liveMode ? "LIVE" : "AI Lyd"}</span>
@@ -395,8 +338,8 @@ export default function Leaderboard() {
                             name={funStats.tasteMaster.name}
                             value={`Snitt smak: ${funStats.tasteMaster.score.toFixed(1)}`}
                             delay={0.1}
-                            onClick={() => handleFunFactClick("Smaksdommeren", funStats.tasteMaster!.name, `Høyeste snitt på smak (${funStats.tasteMaster!.score.toFixed(1)})`)}
-                            isLoading={playingFunFact === "Smaksdommeren"}
+                            onClick={isHost ? () => void playAward("tasteMaster") : undefined}
+                            isLoading={playingAward === "tasteMaster"}
                         />}
                         {funStats.mouthfeelMaster && <FunFactCard
                             title="Munnfølelsesentusiast"
@@ -405,8 +348,8 @@ export default function Leaderboard() {
                             name={funStats.mouthfeelMaster.name}
                             value={`Snitt munn.: ${funStats.mouthfeelMaster.score.toFixed(1)}`}
                             delay={0.2}
-                            onClick={() => handleFunFactClick("Munnfølelsesentusiast", funStats.mouthfeelMaster!.name, `Elsker munnfølelse (${funStats.mouthfeelMaster!.score.toFixed(1)})`)}
-                            isLoading={playingFunFact === "Munnfølelsesentusiast"}
+                            onClick={isHost ? () => void playAward("mouthfeelMaster") : undefined}
+                            isLoading={playingAward === "mouthfeelMaster"}
                         />}
 
                         {funStats.hater && <FunFactCard title="Kveldens grinebiter" icon={TrendingDown} color="text-red-600" name={funStats.hater.name} value={`${funStats.hater.score}p til ${funStats.hater.beerName}`} delay={0.3} />}
@@ -421,8 +364,8 @@ export default function Leaderboard() {
                             name={funStats.mostConsistent.name}
                             value="Gir jevne karakterer"
                             delay={0.65}
-                            onClick={() => handleFunFactClick("Jevneste dommer", funStats.mostConsistent!.name, "Lavest variasjon i egne karakterer")}
-                            isLoading={playingFunFact === "Jevneste dommer"}
+                            onClick={isHost ? () => void playAward("mostConsistent") : undefined}
+                            isLoading={playingAward === "mostConsistent"}
                         />}
                         {funStats.chatterbox && <FunFactCard title="Skrivekløe" icon={Star} color="text-cyan-400" name={funStats.chatterbox.name} value={`${funStats.chatterbox.count} kommentarer`} delay={0.7} />}
 
@@ -444,14 +387,7 @@ export default function Leaderboard() {
                     </div>
                 </div>
             </div>
-            <ApiKeyModal
-                isOpen={isApiKeyModalOpen}
-                onClose={() => setIsApiKeyModalOpen(false)}
-                onSave={() => {
-                    // Optionally try to toggle live mode again
-                    toggleLiveMode();
-                }}
-            />
+
         </div>
     );
 }
@@ -473,10 +409,10 @@ function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ delay }}
-            onClick={onClick}
             className={`glass rounded-lg p-3 border-l-2 border-current relative overflow-hidden ${onClick ? 'cursor-pointer hover:bg-white/5 transition-colors group' : ''}`}
             style={{ borderColor: 'currentColor' }}
         >
+            {onClick && <button type="button" onClick={onClick} disabled={isLoading} aria-label={`Spill nissekommentar: ${title}`} className="absolute inset-0 z-20 rounded-lg focus-visible:outline-2 focus-visible:outline-amber-400 disabled:cursor-wait" />}
             {isLoading && (
                 <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 backdrop-blur-[1px]">
                     <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>

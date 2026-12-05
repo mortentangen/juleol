@@ -7,6 +7,7 @@ interface AuthContextType {
     session: Session | null;
     user: User | null;
     loading: boolean;
+    organizer: boolean;
     signOut: () => Promise<void>;
 }
 
@@ -18,6 +19,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
+        localStorage.removeItem('openai_api_key');
         // Get initial session
         supabase.auth.getSession().then(({ data: { session } }) => {
             setSession(session);
@@ -37,6 +39,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return () => subscription.unsubscribe();
     }, []);
 
+    const [organizerId, setOrganizerId] = useState<string>();
+    useEffect(() => {
+        let active = true;
+        if (user) void supabase.rpc('is_tasting_organizer').then(({ data }) => {
+            if (active) setOrganizerId(data === true ? user.id : undefined);
+        });
+        return () => { active = false; };
+    }, [user]);
+
     const signOut = async () => {
         await supabase.auth.signOut();
     };
@@ -45,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         user,
         loading,
+        organizer: !!user && organizerId === user.id,
         signOut,
     };
 

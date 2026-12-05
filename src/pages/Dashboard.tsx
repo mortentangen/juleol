@@ -7,9 +7,10 @@ import SessionCard from '../components/SessionCard';
 import CreateSessionModal from '../components/CreateSessionModal';
 import JoinSessionModal from '../components/JoinSessionModal';
 import { motion } from 'framer-motion';
+import { Link } from 'react-router-dom';
 
 export default function Dashboard() {
-    const { user, signOut } = useAuth();
+    const { user, signOut, organizer } = useAuth();
     const [sessions, setSessions] = useState<Session[]>([]);
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
@@ -21,11 +22,7 @@ export default function Dashboard() {
             // Fetch sessions where user is host OR participant
             const { data, error } = await supabase
                 .from('sessions')
-                .select(`
-                    *,
-                    session_participants!inner(user_id)
-                `)
-                .eq('session_participants.user_id', user.id)
+                .select('*')
                 .order('date', { ascending: false });
 
             if (error) throw error;
@@ -82,9 +79,10 @@ export default function Dashboard() {
 
             {/* Main Content */}
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                <div className="flex justify-between items-center mb-8">
+                <Link to="/profile" className="block mb-6 p-4 rounded-xl bg-slate-800 border border-amber-500/30 text-amber-300 hover:bg-slate-700"><strong>Min nisseprofil →</strong><span className="block text-sm text-slate-300 mt-1">Gi nissen litt materiale før smakingen. Alle spørsmål er valgfrie.</span></Link>
+                <div className="flex flex-wrap gap-4 justify-between items-center mb-8">
                     <h2 className="text-3xl font-bold text-white tracking-tight">Dine ølsmakinger</h2>
-                    <div className="flex gap-3">
+                    <div className="flex flex-wrap gap-3">
                         <motion.button
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
@@ -94,7 +92,7 @@ export default function Dashboard() {
                             <Users className="w-5 h-5 mr-2" />
                             Finn ølsmaking
                         </motion.button>
-                        <motion.button
+                        {organizer && <motion.button
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
                             onClick={() => setIsCreateModalOpen(true)}
@@ -102,7 +100,7 @@ export default function Dashboard() {
                         >
                             <Plus className="w-5 h-5 mr-2" />
                             Ny ølsmaking
-                        </motion.button>
+                        </motion.button>}
                     </div>
                 </div>
 
@@ -121,14 +119,14 @@ export default function Dashboard() {
                             <Beer className="w-10 h-10 text-slate-500" />
                         </div>
                         <h3 className="text-xl font-bold text-white mb-2">Ingen ølsmakinger ennå</h3>
-                        <p className="text-slate-400 mb-8 max-w-md mx-auto">Opprett din første smaking for å komme i gang. Inviter venner og vurder øl sammen!</p>
+                        {organizer ? <><p className="text-slate-400 mb-8 max-w-md mx-auto">Opprett din første smaking for å komme i gang. Inviter venner og vurder øl sammen!</p>
                         <button
                             onClick={() => setIsCreateModalOpen(true)}
                             className="inline-flex items-center px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl transition-colors font-medium border border-white/10"
                         >
                             <Plus className="w-5 h-5 mr-2" />
                             Opprett ølsmaking
-                        </button>
+                        </button></> : <p>Bruk koden fra verten for å bli med.</p>}
                     </motion.div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

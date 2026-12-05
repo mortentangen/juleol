@@ -5,7 +5,7 @@ export interface Session {
     date: string;
     host_id: string;
     is_active: boolean;
-    join_code: string;
+    join_code?: string | null;
 }
 
 export interface Beer {
@@ -62,14 +62,14 @@ export interface VoterStats {
 }
 
 export interface FunStats {
-    tasteMaster?: { name: string; score: number };
-    mouthfeelMaster?: { name: string; score: number };
-    hater?: { name: string; beerName: string; score: number };
-    lover?: { name: string; count: number };
-    chatterbox?: { name: string; count: number };
-    maverick?: { name: string; deviation: number };
-    hipster?: { name: string; score: number };
-    mostConsistent?: { name: string; consistency: number };
+    tasteMaster?: { userId: string; name: string; score: number };
+    mouthfeelMaster?: { userId: string; name: string; score: number };
+    hater?: { userId: string; name: string; beerName: string; score: number };
+    lover?: { userId: string; name: string; count: number };
+    chatterbox?: { userId: string; name: string; count: number };
+    maverick?: { userId: string; name: string; deviation: number };
+    hipster?: { userId: string; name: string; score: number };
+    mostConsistent?: { userId: string; name: string; consistency: number };
 }
 
 export interface LeaderboardData {
