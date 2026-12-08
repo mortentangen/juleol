@@ -1,3 +1,5 @@
+import type { CommentaryTarget } from '../../shared/commentary';
+import { getLocalCommentaryContext } from '../lib/localSupabase';
 import { supabase } from '../lib/supabase';
 export async function requestApi(path: string, body: Record<string, unknown>): Promise<Response> {
     const { data: { session } } = await supabase.auth.getSession();
@@ -10,15 +12,15 @@ export async function requestApi(path: string, body: Record<string, unknown>): P
     return response;
 }
 
-type CommentaryTarget = { kind: 'beer'; beerId: string } | { kind: 'award'; award: string };
-
 export async function requestCommentary(sessionId: string, target: CommentaryTarget): Promise<string> {
-    if (import.meta.env.DEV) {
+    if (import.meta.env.DEV && import.meta.env.VITE_LOCAL_LIVE_ROASTS !== '1') {
         return target.kind === 'beer'
             ? 'Nissen har sett på poengene. Dette ølet får plass ved julebordet.'
             : 'Nissen deler ut kveldens utmerkelse. Her har noen tatt smakingen på alvor.';
     }
-    const response = await requestApi('/api/commentary', { sessionId, ...target });
+    const response = import.meta.env.DEV
+        ? await requestApi('/api/local-commentary', await getLocalCommentaryContext(sessionId, target))
+        : await requestApi('/api/commentary', { sessionId, ...target });
     const { commentary } = await response.json();
     if (typeof commentary !== 'string' || !commentary.trim()) throw new Error('Nissen sendte en ugyldig kommentar.');
     return commentary;

@@ -1,4 +1,8 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
+import { beerCommentaryFacts, commentaryAwards, commentaryProfiles, type CommentaryTarget } from '../../shared/commentary.ts';
+import type { ProfileFollowup, RoastProfile } from '../../shared/roastProfile.ts';
+import { calculateLeaderboardStats } from '../services/leaderboardService.ts';
+import type { RatingWithRelations } from '../types/index.ts';
 
 // This adapter is used only by the Vite development server. Nothing is sent to Supabase.
 const USER_KEY = 'juleol.local.user';
@@ -225,3 +229,57 @@ const localClient = {
 };
 
 export const localSupabase = localClient as unknown as SupabaseClient;
+
+export function saveLocalFollowup(userId: string, question: string, replace?: ProfileFollowup): ProfileFollowup {
+    if (currentUser()?.id !== userId) throw new Error('Logg inn på nytt.');
+    const db = readDatabase();
+    const rows = db.roast_profile_followups;
+    const followups = rows.filter(row => row.user_id === userId);
+    if (followups.some(row => row.question === question)) throw new Error('Nissen gjentok et spørsmål. Prøv igjen.');
+
+    const slot = replace?.slot ?? [1, 2].find(slot => !followups.some(row => row.slot === slot));
+    if (!slot) throw new Error('Du har allerede to oppfølgingsspørsmål.');
+    const followup = { user_id: userId, slot, question, answer: '' };
+    if (replace) {
+        const index = rows.findIndex(row => row.user_id === userId && row.slot === slot && row.question === replace.question);
+        if (index === -1) throw new Error('Spørsmålet kunne ikke erstattes. Oppdater siden og prøv igjen.');
+        rows[index] = { ...rows[index], ...followup };
+    } else {
+        rows.push(followup);
+    }
+    localStorage.setItem(DATA_KEY, JSON.stringify(db));
+    changeListeners.forEach(listener => listener());
+    return followup;
+}
+
+export async function getLocalCommentaryContext(sessionId: string, target: CommentaryTarget) {
+    if (currentUser()?.id !== localUsers[0].id) throw new Error('Bare arrangøren kan starte nissen.');
+    const db = readDatabase();
+    const session = db.sessions.find(row => row.id === sessionId);
+    if (!session) throw new Error('Fant ikke smakingen.');
+    const memberIds = new Set([session.host_id, ...db.session_participants
+        .filter(row => row.session_id === sessionId).map(row => row.user_id)]);
+    const { data, error } = await localClient.from('ratings').select('*, beers (*), profiles (full_name)').eq('session_id', sessionId);
+    if (error) throw error;
+    const ratings = (data as RatingWithRelations[]).filter(rating => memberIds.has(rating.user_id));
+    const stats = calculateLeaderboardStats(ratings, 'all');
+    const context = <Facts extends object>(facts: Facts, userIds: string[]) => ({
+        facts,
+        profiles: commentaryProfiles(
+            (db.participant_roast_profiles as unknown as RoastProfile[]).filter(profile => userIds.includes(profile.user_id)),
+            (db.roast_profile_followups as unknown as ProfileFollowup[]).filter(followup => userIds.includes(followup.user_id) && followup.question),
+        ),
+    });
+    if (target.kind === 'beer') {
+        const score = stats.beerScores.find(score => score.beer.id === target.beerId);
+        if (!score || ![...memberIds].every(id => score.ratings.some(rating => rating.user_id === id))) {
+            throw new Error('Vent til alle deltakerne har vurdert ølet.');
+        }
+        return context(beerCommentaryFacts(score), score.ratings.map(rating => rating.user_id));
+    }
+    const awards = commentaryAwards(stats.funStats);
+    if (!Object.hasOwn(awards, target.award)) throw new Error('Ukjent utmerkelse.');
+    const award = awards[target.award as keyof typeof awards];
+    if (!award.winner) throw new Error('Det er ikke nok vurderinger til denne utmerkelsen.');
+    return context({ kind: 'award' as const, ...award, winner: award.winner }, [award.winner.userId]);
+}

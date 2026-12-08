@@ -12,6 +12,7 @@ let user = host, complete = true, slot: number | null = 1, aiFails = false;
 let released = false;
 let commentaryReleased = false;
 let hasOpenTasting = false;
+let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
@@ -30,6 +31,7 @@ beforeEach(() => {
     process.env.AI_GATEWAY_API_KEY = 'gateway-test';
     user = host; complete = true; slot = 1; aiFails = false; released = false; aiBodies.length = 0; aiRequests.length = 0; calls.length = 0;
     hasOpenTasting = false;
+    hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
     commentaryReleased = false;
     previousQuestions = []; questionUpdate = undefined; profileInsert = undefined;
     replacementSlot = undefined;
@@ -69,7 +71,13 @@ beforeEach(() => {
             return Response.json({ host_id: host });
         }
         if (url.pathname.endsWith('/session_participants')) return Response.json([{ user_id: host }, { user_id: guest }]);
-        if (url.pathname.endsWith('/ratings')) return Response.json([host, ...(complete ? [guest] : [])].map((id, i) => ({ id: `${i}`, user_id: id, session_id: session, beer_id: beer, taste: 3+i, mouthfeel: 3, overall: 3, beers: { id: beer, name: 'Testøl' }, profiles: { full_name: 'Samme Navn' } })));
+        if (url.pathname.endsWith('/ratings')) {
+            return Response.json([host, ...(complete ? [guest] : [])].map((id, i) => ({
+                id: `${i}`, user_id: id, session_id: session, beer_id: beer,
+                ...(id === host ? hostScores : { taste: 5, mouthfeel: 2, overall: 3 }),
+                beers: { id: beer, name: 'Testøl' }, profiles: { full_name: 'Samme Navn' },
+            })));
+        }
         if (url.pathname.endsWith('/participant_roast_profiles')) {
             if (init?.method === 'POST') {
                 assert.equal(url.searchParams.get('on_conflict'), 'user_id');
@@ -125,11 +133,30 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(aiBodies.length, 1);
     assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
     assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
+    assert.match(messages[0].content, /taste \(Smak\).*mouthfeel \(Munnfølelse\).*overall \(Helhet\)/);
+    assert.match(messages[0].content, /0 til 5.*total.*0 til 15/);
     assert.equal(context.facts.avgScore, 9.5);
+    assert.deepEqual(context.facts.ratings, [
+        { userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 2, overall: 3, total: 9 },
+        { userId: guest, name: 'Samme Navn', taste: 5, mouthfeel: 2, overall: 3, total: 10 },
+    ]);
     assert.equal(context.profiles[0].userId, host);
     assert.equal(context.profiles[0].boundaries, 'HEMMELIG_GRENSE');
-    assert.notEqual(context.facts.ratings[0].userId, context.facts.ratings[1].userId);
     assert.equal(aiBodies[0].store, false);
+});
+test('beer commentary refreshes when category scores change with the same total', async () => {
+    const target = { sessionId: session, kind: 'beer', beerId: beer };
+    assert.equal((await commentary(request(target))).status, 200);
+    assert.equal(aiBodies.length, 1);
+
+    hostScores = { taste: 4, mouthfeel: 0, overall: 5 };
+    assert.equal((await commentary(request(target))).status, 200);
+    assert.equal(aiBodies.length, 2);
+    const messages = aiBodies[1].messages as { content: string }[];
+    const context = JSON.parse(messages[1].content);
+    assert.deepEqual(context.facts.ratings[0], {
+        userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 0, overall: 5, total: 9,
+    });
 });
 test('award winner and profile are resolved on server using identity, not client names', async () => {
     process.env.AI_PROVIDER = 'openrouter';

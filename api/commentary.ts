@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { adminClient, apiError, authenticate, gatewayOidcToken, HttpError, privateJson, readBody, uuid } from '../server/http.ts';
 import { generateCommentary } from '../server/ai.ts';
+import { beerCommentaryFacts, commentaryAwards, commentaryProfiles } from '../shared/commentary.ts';
 import { calculateLeaderboardStats } from '../src/services/leaderboardService.ts';
 import type { RatingWithRelations } from '../src/types/index.ts';
-import { parseAnswers } from '../shared/roastProfile.ts';
 
 export async function POST(request: Request): Promise<Response> {
     try {
@@ -30,15 +30,10 @@ export async function POST(request: Request): Promise<Response> {
             const score = stats.beerScores.find(s => s.beer.id === body.beerId);
             if (!score || ids.some(id => !score.ratings.some(r => r.user_id === id))) throw new HttpError(409, 'Vent til alle deltakerne har vurdert ølet.');
             targetIds = score.ratings.map(r => r.user_id);
-            facts = { kind: 'beer', beer: score.beer.name, avgScore: score.avgScore, maxScore: 15,
-                ratings: score.ratings.slice().sort((a,b) => a.user_id.localeCompare(b.user_id)).map(r => ({ userId: r.user_id, name: r.profiles?.full_name || 'Anonym', total: r.taste + r.mouthfeel + r.overall, comment: r.comment?.slice(0, 300) })) };
+            facts = beerCommentaryFacts(score);
         } else {
-            const awards = {
-                tasteMaster: { title: 'Smaksdommeren', winner: stats.funStats.tasteMaster },
-                mouthfeelMaster: { title: 'Munnfølelsesentusiast', winner: stats.funStats.mouthfeelMaster },
-                mostConsistent: { title: 'Jevneste dommer', winner: stats.funStats.mostConsistent },
-            };
-            if (typeof body.award !== 'string' || !(body.award in awards)) throw new HttpError(400, 'Ukjent utmerkelse.');
+            const awards = commentaryAwards(stats.funStats);
+            if (typeof body.award !== 'string' || !Object.hasOwn(awards, body.award)) throw new HttpError(400, 'Ukjent utmerkelse.');
             const award = awards[body.award as keyof typeof awards];
             if (!award.winner) throw new HttpError(409, 'Det er ikke nok vurderinger til denne utmerkelsen.');
             facts = { kind: 'award', ...award };
@@ -54,8 +49,7 @@ export async function POST(request: Request): Promise<Response> {
         if (profileError) throw profileError;
         const { data: followups, error: followupError } = await admin.from('roast_profile_followups').select('user_id,question,answer').in('user_id', targetIds).not('question', 'is', null);
         if (followupError) throw followupError;
-        const contextProfiles = (profiles || []).map(p => ({ userId: p.user_id, answers: parseAnswers(p.answers), boundaries: p.boundaries,
-            followups: (followups || []).filter(f => f.user_id === p.user_id && f.answer.trim()).map(f => ({ question: f.question, answer: f.answer })) }));
+        const contextProfiles = commentaryProfiles(profiles || [], followups || []);
         const token = randomUUID();
         const { data: reserved, error: reserveError } = await admin.rpc('reserve_tasting_audio', {
             target: body.sessionId, cache_key: key, token,

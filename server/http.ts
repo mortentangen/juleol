@@ -10,9 +10,9 @@ export function apiError(error: unknown): Response {
     // Never log profile content, provider payloads, or credentials.
     return privateJson({ error: error instanceof HttpError ? error.message : 'Tjenesten er utilgjengelig. Prøv igjen.' }, error instanceof HttpError ? error.status : 500);
 }
-export async function readBody(request: Request): Promise<Record<string, unknown>> {
+export async function readBody(request: Request, maxLength = 12000): Promise<Record<string, unknown>> {
     const text = await request.text();
-    if (text.length > 12000) throw new HttpError(413, 'Forespørselen er for stor.');
+    if (text.length > maxLength) throw new HttpError(413, 'Forespørselen er for stor.');
     try {
         const body: unknown = JSON.parse(text);
         if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error();

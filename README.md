@@ -104,7 +104,16 @@ Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER
 
 Vercel AI Gateway bruker `anthropic/claude-haiku-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
 
-I lokal utvikling lagres profilene i den eksisterende nettleseradapteren, med isolasjon mellom testbrukere. Oppfølginger og nissekommentarer bruker eksempeltekster. Lokale testidentiteter sendes ikke til AI-leverandørene eller produksjonsdatabasen. Denne adapteren er ikke et sikkerhetsbevis. RLS verifiseres separat mot ekte PostgreSQL.
+I lokal utvikling lagres profilene i nettleseren, med isolasjon mellom testbrukere. Med `AI_GATEWAY_API_KEY` i `.env.local` lager Vercel AI Gateway oppfølgingsspørsmål når du starter `npm run dev` og åpner appen på `localhost`. Hvis kontoen ikke har tilgang til standardmodellen, sett `AI_GATEWAY_PROFILE_MODEL` til en tilgjengelig modell med støtte for strukturert JSON. Start utviklingsserveren på nytt etter endringer i `.env.local`. Spørsmålene lagres i nettleseren, og grensefeltet sendes aldri med. Uten AI-legitimasjon brukes eksempelspørsmål. Nissekommentarer bruker eksempeltekster med mindre du aktiverer dem som beskrevet nedenfor. RLS verifiseres separat mot ekte PostgreSQL.
+
+### Prøv modellgenererte nissekommentarer i appen
+
+1. Sett `AI_GATEWAY_API_KEY` i `.env.local` for standardleverandøren, eller sett `AI_PROVIDER=openrouter` og `OPENROUTER_API_KEY`.
+2. Start appen med `VITE_LOCAL_LIVE_ROASTS=1 npm run dev` og åpne adressen på `localhost`.
+3. Logg inn som Anna og lagre fiktive svar under «Min nisseprofil». Åpne testsmakingen med eksempelvurderinger og velg «Nissen» i resultatlisten. I testsmakingen har alle fire allerede vurdert Testjuleøl 10. Du kan også legge inn egne vurderinger med testbrukerne eller klikke på en utmerkelse i resultatlisten.
+4. Oppdater resultatlisten og velg «Nissen» igjen for en ny kommentar etter at du har endret en vurdering, en profil eller prompten.
+
+Med denne innstillingen sendes lokale vurderinger og relevante testprofiler til den valgte AI-leverandøren via Vite. Lokale kommentarer bruker ingen database eller kommentarcache.
 
 `npm test` kjører API-tester med simulerte eksterne tjenester og isolerte PostgreSQL-tester av migrasjonen. PostgreSQL starter midlertidig på port 55449 og slettes etterpå. `npm run test:browser` krever at `npm run dev -- --host 127.0.0.1 --port 5178 --strictPort` kjører. Installer nettleseren med `npx playwright install chromium` hvis den mangler. Kjør server og Playwright med utvidede rettigheter ved agentverifisering. Se [verifikasjonsrapporten](docs/nisseprofil-verifikasjon.md).
 

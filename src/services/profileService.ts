@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { saveLocalFollowup } from '../lib/localSupabase';
 import { emptyAnswers, parseAnswers, type ProfileAnswers, type ProfileFollowup, type RoastProfile } from '../../shared/roastProfile';
 import { requestApi } from './aiService';
 
@@ -28,24 +29,34 @@ export async function requestFollowup(answers: ProfileAnswers, draftFollowups: P
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error('Logg inn på nytt.');
         const { followups } = await loadProfile(user.id);
-        if (replace) {
-            const question = [
+        if (!replace && followups.length >= 2) throw new Error('Du har allerede to oppfølgingsspørsmål.');
+        if (replace && !followups.some(item => item.slot === replace.slot && item.question === replace.question)) {
+            throw new Error('Spørsmålet kunne ikke erstattes. Oppdater siden og prøv igjen.');
+        }
+        let question: string | undefined;
+        if (import.meta.env.LOCAL_LIVE_FOLLOWUPS) {
+            const response = await requestApi('/api/local-profile-followup', {
+                answers: draftAnswers,
+                previous: followups.map(({ slot, question }) => {
+                    const draft = draftFollowups.find(item => item.slot === slot && item.question === question);
+                    return { question, answer: slot === replace?.slot ? '' : draft?.answer.trim() ?? '' };
+                }),
+            });
+            ({ question } = await response.json());
+        } else if (replace) {
+            question = [
                 'Har du et eksempel som overrasket de andre rundt bordet?',
                 'Hva er det mest typiske eksempelet du kommer på?',
                 'Når fikk noen sist se denne siden av deg?',
             ].find(candidate => !followups.some(item => item.question === candidate));
-            if (!question) throw new Error('Nissen kunne ikke lage et nytt spørsmål.');
-            const { data, error } = await supabase.from('roast_profile_followups')
-                .update({ question, answer: '' }).eq('user_id', user.id).eq('slot', replace.slot)
-                .eq('question', replace.question).select('user_id,slot,question,answer').single();
-            if (error || !data) throw new Error('Spørsmålet kunne ikke erstattes. Oppdater siden og prøv igjen.');
-            return data as ProfileFollowup;
+        } else {
+            question = [
+                'Kan du fortelle om en konkret gang dette skjedde?',
+                'Hva skjedde sist denne interessen tok litt overhånd?',
+            ].find(candidate => !followups.some(item => item.question === candidate));
         }
-        if (followups.length >= 2) throw new Error('Du har allerede to oppfølgingsspørsmål.');
-        const followup = { user_id: user.id, slot: followups.length + 1, question: followups.length ? 'Hva skjedde sist denne interessen tok litt overhånd?' : 'Kan du fortelle om en konkret gang dette skjedde?', answer: '' };
-        const { error } = await supabase.from('roast_profile_followups').insert(followup);
-        if (error) throw error;
-        return followup;
+        if (typeof question !== 'string' || !question) throw new Error('Nissen kunne ikke lage et nytt spørsmål.');
+        return saveLocalFollowup(user.id, question, replace);
     }
     const response = await requestApi('/api/profile-followup', {
         answers: draftAnswers,

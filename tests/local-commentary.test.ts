@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { emptyAnswers } from '../shared/roastProfile.ts';
+import { getLocalCommentaryContext, localSupabase, localUsers, signInLocal } from '../src/lib/localSupabase.ts';
+
+test('local commentary uses saved ratings and profiles for the eligible target', async () => {
+    const storage = new Map<string, string>();
+    Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: {
+            getItem: (key: string) => storage.get(key) ?? null,
+            setItem: (key: string, value: string) => storage.set(key, value),
+        },
+    });
+    const sessionId = '655ee20c-fa56-4ded-a656-f0fb10112a9b';
+    const [anna, bjorn] = localUsers;
+    signInLocal(anna.id);
+    const { data: beers, error } = await localSupabase.from('session_beers')
+        .select('beer_id,sorting_order').eq('session_id', sessionId).order('sorting_order');
+    assert.ifError(error);
+    assert.ok(beers);
+    const beerId = beers[9].beer_id;
+    const target = { kind: 'beer', beerId } as const;
+    await assert.rejects(getLocalCommentaryContext(sessionId, { kind: 'beer', beerId: beers[0].beer_id }), /Vent til alle/);
+
+    assert.ifError((await localSupabase.rpc('save_roast_profile', {
+        base_answers: { ...emptyAnswers(), passion: 'Rangerer karamellsaus i regneark' },
+        forbidden: 'Jobben',
+        followup_answers: [],
+    })).error);
+    assert.ifError((await localSupabase.from('roast_profile_followups').insert({
+        user_id: anna.id, slot: 1, question: 'Hvor mange typer?', answer: 'Tolv typer',
+    })).error);
+    assert.ifError((await localSupabase.from('ratings').update({
+        taste: 5, mouthfeel: 4, overall: 3, comment: 'Smaker karamell',
+    }).eq('session_id', sessionId).eq('beer_id', beerId).eq('user_id', anna.id)).error);
+
+    const first = await getLocalCommentaryContext(sessionId, target);
+    assert.deepEqual(first.profiles, [{
+        userId: anna.id,
+        answers: { ...emptyAnswers(), passion: 'Rangerer karamellsaus i regneark' },
+        boundaries: 'Jobben',
+        followups: [{ question: 'Hvor mange typer?', answer: 'Tolv typer' }],
+    }]);
+    assert.equal(first.facts.kind, 'beer');
+    assert.deepEqual(first.facts.ratings[0], {
+        userId: anna.id, name: 'Anna', taste: 5, mouthfeel: 4, overall: 3, total: 12, comment: 'Smaker karamell',
+    });
+
+    signInLocal(bjorn.id);
+    await assert.rejects(getLocalCommentaryContext(sessionId, target), /Bare arrangøren/);
+    assert.ifError((await localSupabase.rpc('save_roast_profile', {
+        base_answers: { ...emptyAnswers(), talent: 'Baker pepperkaker' },
+        forbidden: '',
+        followup_answers: [],
+    })).error);
+    signInLocal(anna.id);
+    const updated = await getLocalCommentaryContext(sessionId, target);
+    assert.equal(updated.profiles.find(profile => profile.userId === bjorn.id)?.answers.talent, 'Baker pepperkaker');
+
+    const award = await getLocalCommentaryContext(sessionId, { kind: 'award', award: 'tasteMaster' });
+    assert.equal(award.facts.kind, 'award');
+    const winnerId = award.facts.winner.userId;
+    assert.deepEqual(award.profiles.map(profile => profile.userId),
+        updated.profiles.filter(profile => profile.userId === winnerId).map(profile => profile.userId));
+});
