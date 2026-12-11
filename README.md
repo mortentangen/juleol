@@ -86,7 +86,7 @@ Start appen med `npm run dev`. I utviklingsmodus velger du én av fire testbruke
 
 «Min nisseprofil» åpnes fra oversikten eller en smaking. De fire spørsmålene og grensefeltet er valgfrie. Én profil følger brukerens innloggingsidentitet mellom alle smakinger. «Få et oppfølgingsspørsmål» lagrer selve spørsmålet. Arrangøren og gjester som har blitt med i en åpen smaking, får spørsmål basert på svarene i skjemaet. Profilen har plass til to oppfølgingsspørsmål. «Lag nytt spørsmål» erstatter det valgte spørsmålet og tømmer svaret når det nye spørsmålet er klart. «Lagre profil» lagrer svarene og gjør dem tilgjengelige for nye nissekommentarer. «Tøm profilen» tømmer både grunnsvar, oppfølgingssvar og grenser i én transaksjon. Tidligere kommentarer endres ikke, og oppfølgingsspørsmålene beholdes.
 
-Profiler ligger separat fra de offentlige navnene/avatarene. Bare eieren kan lese og endre svar fra klienten. Bare arrangøren kan starte nissegenerering. Serveren henter vurderinger og profiler for den aktuelle smakingen. Arrangørens resultatliste viser nissens kommentar som tekst ved ølet eller utmerkelsen. Serveren beregner også vinnere av utmerkelser og kobler personene med bruker-ID. Grensefeltet brukes som begrensninger i kommentarene og sendes ikke til modellen for oppfølgingsspørsmål.
+Profiler ligger separat fra de offentlige navnene/avatarene. Bare eieren kan lese og endre svar fra klienten. Bare arrangøren kan starte nissegenerering. Serveren henter vurderinger og profiler for den aktuelle smakingen. Arrangørens resultatliste viser nissens kommentar ved ølet eller utmerkelsen og leser den opp når lyden er klar. Arrangøren kan pause, fortsette og spille av på nytt. Serveren beregner også vinnere av utmerkelser og kobler personene med bruker-ID. Grensefeltet brukes som begrensninger i kommentarene og sendes ikke til modellen for oppfølgingsspørsmål.
 
 Før produksjonsbruk:
 
@@ -104,11 +104,13 @@ Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER
 
 Vercel AI Gateway bruker `anthropic/claude-haiku-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
 
+Opplesing bruker `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` på serveren uansett verdi for `AI_PROVIDER`. Bruk en nøkkel fra OpenRouter-arbeidsområdet der ElevenLabs-nøkkelen med tilgang til stemmen er koblet til. Eleven v4 får den ferdige kommentaren, og lydklippet lagres i smakingens private cache. Hvis nettleseren stopper automatisk avspilling, velger arrangøren «Spill av kommentaren».
+
 I lokal utvikling lagres profilene i nettleseren, med isolasjon mellom testbrukere. Med `AI_GATEWAY_API_KEY` i `.env.local` lager Vercel AI Gateway oppfølgingsspørsmål når du starter `npm run dev` og åpner appen på `localhost`. Hvis kontoen ikke har tilgang til standardmodellen, sett `AI_GATEWAY_PROFILE_MODEL` til en tilgjengelig modell med støtte for strukturert JSON. Start utviklingsserveren på nytt etter endringer i `.env.local`. Spørsmålene lagres i nettleseren, og grensefeltet sendes aldri med. Uten AI-legitimasjon brukes eksempelspørsmål. Nissekommentarer bruker eksempeltekster med mindre du aktiverer dem som beskrevet nedenfor. RLS verifiseres separat mot ekte PostgreSQL.
 
 ### Prøv modellgenererte nissekommentarer i appen
 
-1. Sett `AI_GATEWAY_API_KEY` i `.env.local` for standardleverandøren, eller sett `AI_PROVIDER=openrouter` og `OPENROUTER_API_KEY`.
+1. Sett `AI_GATEWAY_API_KEY` i `.env.local` for standardleverandøren, eller sett `AI_PROVIDER=openrouter` og `OPENROUTER_API_KEY`. Sett både `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` for å teste opplesing.
 2. Start appen med `VITE_LOCAL_LIVE_ROASTS=1 npm run dev` og åpne adressen på `localhost`.
 3. Logg inn som Anna og lagre fiktive svar under «Min nisseprofil». Åpne testsmakingen med eksempelvurderinger og velg «Nissen» i resultatlisten. I testsmakingen har alle fire allerede vurdert Testjuleøl 10. Du kan også legge inn egne vurderinger med testbrukerne eller klikke på en utmerkelse i resultatlisten.
 4. Oppdater resultatlisten og velg «Nissen» igjen for en ny kommentar etter at du har endret en vurdering, en profil eller prompten.

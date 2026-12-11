@@ -7,11 +7,17 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { calculateLeaderboardStats } from '../services/leaderboardService';
 import type { BeerScore, VoterStats, FunStats, RatingWithRelations, FilterCriteria } from '../types';
 import SantaComment from '../components/SantaComment';
+import type { CommentaryPlayback } from '../components/SantaComment';
+import type { Commentary } from '../services/aiService';
 import { useLiveCommentator } from '../hooks/useLiveCommentator';
 import { useAuth } from '../context/AuthContext';
 
 export default function Leaderboard() {
     const { id } = useParams<{ id: string }>();
+    return <TastingLeaderboard key={id} id={id} />;
+}
+
+function TastingLeaderboard({ id }: { id?: string }) {
     const [sessionName, setSessionName] = useState('');
     const [beerScores, setBeerScores] = useState<BeerScore[]>([]);
     const [voterStats, setVoterStats] = useState<VoterStats[]>([]);
@@ -23,7 +29,7 @@ export default function Leaderboard() {
     const [participantIds, setParticipantIds] = useState<string[]>([]);
     const [expandedBeerId, setExpandedBeerId] = useState<string | null>(null);
 
-    const { liveMode, toggleLiveMode, comments, pending, error: commentaryError, showAward } = useLiveCommentator({
+    const { liveMode, toggleLiveMode, comments, pending, error: commentaryError, showAward, playback } = useLiveCommentator({
         sessionId: id || '', beerScores, participantIds, enabled: isHost,
     });
 
@@ -126,7 +132,9 @@ export default function Leaderboard() {
     return (
         <div className="min-h-screen pb-8">
             {commentaryError && <p role="alert" className="relative z-50 p-4 bg-slate-900 text-red-300">{commentaryError}</p>}
-            {import.meta.env.DEV && <p className="relative z-10 px-4 py-2 text-sm text-slate-300">Lokal prøve med eksempelkommentarer.</p>}
+            {import.meta.env.DEV && import.meta.env.VITE_LOCAL_LIVE_ROASTS !== '1' && (
+                <p className="relative z-10 px-4 py-2 text-sm text-slate-300">Lokal prøve med eksempelkommentarer.</p>
+            )}
             <header className="scoreboard-header relative z-40">
                 <div className="scoreboard-header-inner max-w-[1100px] mx-auto px-3 sm:px-4">
                     <div className="scoreboard-header-row">
@@ -158,7 +166,7 @@ export default function Leaderboard() {
                                     ? 'border-red-500/60 text-red-300 animate-pulse'
                                     : 'text-slate-100 hover:bg-white/15'
                                     }`}
-                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Vis kommentarer når alle har vurdert et øl"}
+                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Vis og les opp kommentarer når alle har vurdert et øl"}
                             >
                                 {liveMode ? <Radio className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
                                 <span>Nissen</span>
@@ -273,7 +281,7 @@ export default function Leaderboard() {
                                         })}
                                     </div>
 
-                                    {isHost && <SantaComment text={comments[score.beer.id]} />}
+                                    {isHost && <SantaComment comment={comments[score.beer.id]} playback={playback} />}
 
                                     {/* Expanded Comments View */}
                                     <AnimatePresence>
@@ -337,6 +345,7 @@ export default function Leaderboard() {
                             delay={0.1}
                             onClick={isHost ? () => void showAward("tasteMaster") : undefined}
                             commentary={comments.tasteMaster}
+                            playback={playback}
                             disabled={pending}
                         />}
                         {funStats.mouthfeelMaster && <FunFactCard
@@ -348,6 +357,7 @@ export default function Leaderboard() {
                             delay={0.2}
                             onClick={isHost ? () => void showAward("mouthfeelMaster") : undefined}
                             commentary={comments.mouthfeelMaster}
+                            playback={playback}
                             disabled={pending}
                         />}
 
@@ -365,6 +375,7 @@ export default function Leaderboard() {
                             delay={0.65}
                             onClick={isHost ? () => void showAward("mostConsistent") : undefined}
                             commentary={comments.mostConsistent}
+                            playback={playback}
                             disabled={pending}
                         />}
                         {funStats.chatterbox && <FunFactCard title="Skrivekløe" icon={Star} color="text-cyan-400" name={funStats.chatterbox.name} value={`${funStats.chatterbox.count} kommentarer`} delay={0.7} />}
@@ -400,11 +411,12 @@ interface FunFactCardProps {
     value: string;
     delay?: number;
     onClick?: () => void;
-    commentary?: string;
+    commentary?: Commentary;
+    playback?: CommentaryPlayback;
     disabled?: boolean;
 }
 
-function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick, commentary, disabled }: FunFactCardProps) {
+function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick, commentary, playback, disabled }: FunFactCardProps) {
     return (
         <motion.div
             initial={{ opacity: 0, x: 20 }}
@@ -429,7 +441,7 @@ function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick
                     Vis nissekommentar
                 </button>
             )}
-            {onClick && <SantaComment text={commentary} />}
+            {onClick && playback && <SantaComment comment={commentary} playback={playback} />}
         </motion.div>
     );
 }

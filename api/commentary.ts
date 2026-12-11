@@ -44,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();
         if (cacheError) throw cacheError;
-        if (saved?.commentary) return privateJson({ commentary: saved.commentary });
+        if (saved?.commentary) return privateJson({ commentary: saved.commentary, commentaryId: key });
         const { data: profiles, error: profileError } = await admin.from('participant_roast_profiles').select('user_id,answers,boundaries').in('user_id', targetIds);
         if (profileError) throw profileError;
         const { data: followups, error: followupError } = await admin.from('roast_profile_followups').select('user_id,question,answer').in('user_id', targetIds).not('question', 'is', null);
@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
             const { error: saveError } = await cache.update({ commentary, reservation: null, reserved_until: null })
                 .eq('session_id', body.sessionId).eq('item', key).eq('reservation', token).select('item').single();
             if (saveError) throw saveError;
-            return privateJson({ commentary });
+            return privateJson({ commentary, commentaryId: key });
         } catch (error) {
             await cache.delete().eq('session_id', body.sessionId).eq('item', key).eq('reservation', token);
             throw error;

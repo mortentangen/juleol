@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { POST as commentary } from '../api/commentary.ts';
+import { POST as commentaryAudio } from '../api/commentary-audio.ts';
 import { POST as followup } from '../api/profile-followup.ts';
 import { emptyAnswers } from '../shared/roastProfile.ts';
 
@@ -11,12 +12,15 @@ const session = '33333333-3333-4333-8333-333333333333', beer = '44444444-4444-44
 let user = host, complete = true, slot: number | null = 1, aiFails = false;
 let released = false;
 let commentaryReleased = false;
+let waitForSpeech: (() => Promise<void>) | undefined;
 let hasOpenTasting = false;
 let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
 const sampleCommentary = 'Nissen har sett på poengene. Dette ølet får plass ved julebordet.';
+const sampleAudio = Uint8Array.of(0x49, 0x44, 0x33, 0x04, 0x00);
+const testVoice = 'test-voice';
 const followupDraft = { answers: { ...emptyAnswers(), teasing: '  Sykkelutstyr  ' }, followupAnswers: [] };
 let previousQuestions: { slot: number; question: string }[] = [];
 let questionUpdate: unknown;
@@ -25,7 +29,7 @@ let profileInsert: unknown;
 const request = (data: unknown = {}, token = 'test-token', headers: Record<string, string> = {}) => new Request('https://app.test/api', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers } : headers, body: JSON.stringify(data) });
 beforeEach(() => {
     process.env.SUPABASE_URL = 'https://database.test'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test'; process.env.SUPABASE_SECRET_KEY = 'private-test';
-    for (const name of ['AI_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY']) {
+    for (const name of ['AI_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY', 'ELEVENLABS_VOICE_ID']) {
         delete process.env[name];
     }
     process.env.AI_GATEWAY_API_KEY = 'gateway-test';
@@ -33,9 +37,11 @@ beforeEach(() => {
     hasOpenTasting = false;
     hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
     commentaryReleased = false;
+    waitForSpeech = undefined;
     previousQuestions = []; questionUpdate = undefined; profileInsert = undefined;
     replacementSlot = undefined;
-    const cachedComments = new Map<string, string>();
+    const cache = new Map<string, { commentary?: string; audio?: string }>();
+    const reservations = new Map<string, string>();
     globalThis.fetch = async (input, init) => {
         const url = new URL(String(input)); calls.push(url.pathname);
         if (['ai-gateway.vercel.sh', 'openrouter.ai'].includes(url.hostname)) {
@@ -43,23 +49,38 @@ beforeEach(() => {
             const body = JSON.parse(String(init?.body));
             aiBodies.push(body);
             if (aiFails) return Response.json({ error: 'provider secret detail' }, { status: 500 });
+            if (url.pathname.endsWith('/audio/speech')) {
+                await waitForSpeech?.();
+                return new Response(sampleAudio, { headers: { 'Content-Type': 'audio/mpeg' } });
+            }
             const content = body.response_format ? JSON.stringify({ question: 'Kan du gi et konkret eksempel?' }) : sampleCommentary;
             return Response.json({ choices: [{ message: { content } }] });
         }
         if (url.pathname === '/auth/v1/user') return Response.json({ id: user, aud: 'authenticated', user_metadata: {} });
         if (url.pathname.endsWith('/rpc/is_tasting_organizer')) return Response.json(user === host);
-        if (url.pathname.endsWith('/rpc/reserve_tasting_audio')) return Response.json(true);
+        if (url.pathname.endsWith('/rpc/reserve_tasting_audio')) {
+            const { target, cache_key, token } = JSON.parse(String(init?.body));
+            const key = `eq.${target}/eq.${cache_key}`;
+            if (reservations.has(key) || cache.has(key)) return Response.json(false);
+            reservations.set(key, token);
+            return Response.json(true);
+        }
         if (url.pathname.endsWith('/tasting_audio')) {
-            const key = url.searchParams.get('item') ?? '';
+            const key = `${url.searchParams.get('session_id')}/${url.searchParams.get('item')}`;
             if (init?.method === 'PATCH') {
-                cachedComments.set(key, JSON.parse(String(init.body)).commentary);
+                assert.equal(url.searchParams.get('reservation'), `eq.${reservations.get(key)}`);
+                const { commentary, audio } = JSON.parse(String(init.body));
+                cache.set(key, { commentary, audio });
+                reservations.delete(key);
                 return Response.json({ item: 'cached' });
             }
             if (init?.method === 'DELETE') {
+                assert.equal(url.searchParams.get('reservation'), `eq.${reservations.get(key)}`);
+                reservations.delete(key);
                 commentaryReleased = true;
                 return new Response(null, { status: 204 });
             }
-            return Response.json(cachedComments.has(key) ? { commentary: cachedComments.get(key) } : null);
+            return Response.json(cache.get(key) ?? null);
         }
         if (url.pathname.endsWith('/sessions')) {
             if (url.searchParams.has('session_participants.user_id')) {
@@ -125,11 +146,13 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     complete = true;
     const response = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.equal(response.status, 200); assert.equal(response.headers.get('Cache-Control'), 'no-store');
-    assert.deepEqual(await response.json(), { commentary: sampleCommentary });
+    const result = await response.json();
+    assert.equal(result.commentary, sampleCommentary);
+    assert.match(result.commentaryId, /^[a-f0-9]{64}$/);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
-    assert.deepEqual(await replay.json(), { commentary: sampleCommentary });
+    assert.deepEqual(await replay.json(), result);
     assert.equal(aiBodies.length, 1);
     assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
     assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
@@ -163,7 +186,7 @@ test('award winner and profile are resolved on server using identity, not client
     process.env.OPENROUTER_API_KEY = 'router-test';
     const response = await commentary(request({ sessionId: session, kind: 'award', award: 'tasteMaster', winnerName: 'Fake' }));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { commentary: sampleCommentary });
+    assert.equal((await response.json()).commentary, sampleCommentary);
     assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
     const context = JSON.parse((aiBodies[0].messages as { content: string }[])[1].content);
     assert.equal(context.facts.winner.userId, guest);
@@ -178,7 +201,75 @@ test('commentary releases its reservation after a provider failure and can be re
     assert.ok(!(await response.text()).includes('provider secret'));
     assert.equal(commentaryReleased, true);
     aiFails = false;
-    assert.deepEqual(await (await commentary(request(data))).json(), { commentary: sampleCommentary });
+    assert.equal((await (await commentary(request(data))).json()).commentary, sampleCommentary);
+});
+
+test('speech reads only the saved comment with the configured ElevenLabs voice and caches its MP3 per voice', async () => {
+    process.env.OPENROUTER_API_KEY = 'router-test';
+    process.env.ELEVENLABS_VOICE_ID = testVoice;
+    const { commentaryId } = await (await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).json();
+    const target = { sessionId: session, commentaryId, commentary: 'Client-supplied text' };
+    for (let attempt = 0; attempt < 2; attempt++) {
+        const response = await commentaryAudio(request(target));
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('Content-Type'), 'audio/mpeg');
+        assert.equal(response.headers.get('Cache-Control'), 'no-store');
+        assert.deepEqual(new Uint8Array(await response.arrayBuffer()), sampleAudio);
+    }
+    assert.equal(aiRequests.length, 2);
+    assert.deepEqual(aiRequests[1], { url: 'https://openrouter.ai/api/v1/audio/speech', authorization: 'Bearer router-test' });
+    assert.deepEqual(aiBodies[1], {
+        model: 'elevenlabs/eleven-v4', voice: testVoice, input: sampleCommentary, response_format: 'mp3',
+        provider: { only: ['elevenlabs'], allow_fallbacks: false },
+    });
+    process.env.ELEVENLABS_VOICE_ID = 'different-test-voice';
+    assert.equal((await commentaryAudio(request(target))).status, 200);
+    assert.equal(aiBodies[2].voice, 'different-test-voice');
+    delete process.env.ELEVENLABS_VOICE_ID;
+    assert.equal((await commentaryAudio(request(target))).status, 503);
+    assert.equal(aiRequests.length, 3);
+});
+
+test('speech requires an organizer and a saved comment in the requested tasting', async () => {
+    const { commentaryId } = await (await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).json();
+    const target = { sessionId: session, commentaryId };
+    assert.equal((await commentaryAudio(request(target, ''))).status, 401);
+    user = guest;
+    assert.equal((await commentaryAudio(request(target))).status, 403);
+    user = host;
+    assert.equal((await commentaryAudio(request({ ...target, commentaryId: 'invalid' }))).status, 400);
+    assert.equal((await commentaryAudio(request({ ...target, sessionId: beer }))).status, 404);
+    assert.equal(aiRequests.length, 1);
+});
+
+test('speech releases failed reservations and concurrent requests share one generation', async () => {
+    process.env.OPENROUTER_API_KEY = 'router-test';
+    process.env.ELEVENLABS_VOICE_ID = testVoice;
+    const { commentaryId } = await (await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).json();
+    const target = { sessionId: session, commentaryId };
+    aiFails = true;
+    const failure = await commentaryAudio(request(target));
+    assert.equal(failure.status, 502);
+    assert.doesNotMatch(await failure.text(), /provider secret/);
+    assert.equal(commentaryReleased, true);
+
+    aiFails = false;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    waitForSpeech = () => {
+        started.resolve();
+        return finish.promise;
+    };
+    const first = commentaryAudio(request(target));
+    try {
+        assert.equal(await Promise.race([started.promise, first]), undefined);
+        assert.equal((await commentaryAudio(request(target))).status, 409);
+    } finally {
+        finish.resolve();
+    }
+    assert.equal((await first).status, 200);
+    assert.equal((await commentaryAudio(request(target))).status, 200);
+    assert.equal(aiRequests.filter(entry => entry.url.endsWith('/audio/speech')).length, 2);
 });
 test('follow-up uses draft answers, saves only the question, and respects the server slot cap', async () => {
     slot = 2;

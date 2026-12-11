@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestCommentary } from '../services/aiService';
+import type { Commentary } from '../services/aiService';
 import type { BeerScore } from '../types';
+import { useCommentaryPlayback } from './useCommentaryPlayback';
 
 interface Props { sessionId: string; beerScores: BeerScore[]; participantIds: string[]; enabled: boolean }
 type CommentaryTarget = Parameters<typeof requestCommentary>[1];
 
 export function useLiveCommentator({ sessionId, beerScores, participantIds, enabled }: Props) {
     const [liveMode, setLiveMode] = useState(false);
-    const [comments, setComments] = useState<Record<string, string>>({});
+    const [comments, setComments] = useState<Record<string, Commentary>>({});
     const [pending, setPending] = useState(false);
     const [error, setError] = useState('');
     const processing = useRef(false);
+    const playback = useCommentaryPlayback(sessionId);
+    const { enqueue } = playback;
 
     const loadComment = useCallback(async (target: CommentaryTarget) => {
         if (!enabled || processing.current) return;
@@ -19,8 +23,9 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         setError('');
         const key = target.kind === 'beer' ? target.beerId : target.award;
         try {
-            const text = await requestCommentary(sessionId, target);
-            setComments(previous => ({ ...previous, [key]: text }));
+            const comment = await requestCommentary(sessionId, target);
+            setComments(previous => ({ ...previous, [key]: comment }));
+            enqueue(comment);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Kunne ikke hente nissens kommentar.');
             if (target.kind === 'beer') setLiveMode(false);
@@ -28,7 +33,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
             processing.current = false;
             setPending(false);
         }
-    }, [enabled, sessionId]);
+    }, [enabled, enqueue, sessionId]);
 
     useEffect(() => {
         if (!enabled || !liveMode || pending || !participantIds.length) return;
@@ -42,6 +47,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     return {
         liveMode,
         comments,
+        playback,
         pending,
         error,
         showAward: (award: string) => loadComment({ kind: 'award', award }),

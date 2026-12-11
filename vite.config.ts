@@ -1,11 +1,13 @@
 import { defineConfig, loadEnv } from 'vite'
 import { POST as commentary } from './api/commentary.ts'
+import { POST as commentaryAudio } from './api/commentary-audio.ts'
 import { POST as followup } from './api/profile-followup.ts'
 import react from '@vitejs/plugin-react'
 import { GET } from './api/vinmonopolet.ts'
 import { generateCommentary } from './server/ai.ts'
 import { apiError, HttpError, privateJson, readBody } from './server/http.ts'
 import { localFollowup } from './server/localFollowup.ts'
+import { getSpeechConfig, privateMp3, synthesizeCommentary } from './server/speech.ts'
 
 const maxLocalBody = 64 * 1024;
 
@@ -15,7 +17,19 @@ async function localCommentary(request: Request): Promise<Response> {
     if (!facts || typeof facts !== 'object' || Array.isArray(facts) || !Array.isArray(profiles)) {
       throw new HttpError(400, 'Ugyldige vurderinger eller profiler.');
     }
-    return privateJson({ commentary: await generateCommentary({ facts, profiles }, null) });
+    return privateJson({ commentary: await generateCommentary({ facts, profiles }, null), speechEnabled: Boolean(getSpeechConfig()) });
+  } catch (error) {
+    return apiError(error);
+  }
+}
+
+async function localCommentaryAudio(request: Request): Promise<Response> {
+  try {
+    const { commentary } = await readBody(request);
+    if (typeof commentary !== 'string' || !commentary.trim() || commentary.length > 500) {
+      throw new HttpError(400, 'Ugyldig kommentar.');
+    }
+    return privateMp3(await synthesizeCommentary(commentary));
   } catch (error) {
     return apiError(error);
   }
@@ -27,7 +41,7 @@ export default defineConfig(({ mode }) => {
     'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY',
     'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY',
     'AI_PROVIDER', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'AI_GATEWAY_PROFILE_MODEL',
-    'OPENROUTER_API_KEY', 'OPENROUTER_PROFILE_MODEL',
+    'OPENROUTER_API_KEY', 'OPENROUTER_PROFILE_MODEL', 'ELEVENLABS_VOICE_ID',
   ]) {
     if (env[name] && !process.env[name]) process.env[name] = env[name];
   }
@@ -42,8 +56,11 @@ export default defineConfig(({ mode }) => {
     configureServer(server) {
       const liveRoasts = (process.env.VITE_LOCAL_LIVE_ROASTS ?? env.VITE_LOCAL_LIVE_ROASTS) === '1';
       const routes = [
-        ['/api/commentary', commentary], ['/api/profile-followup', followup],
-        ...(liveRoasts ? [['/api/local-commentary', localCommentary, true] as const] : []),
+        ['/api/commentary-audio', commentaryAudio], ['/api/commentary', commentary], ['/api/profile-followup', followup],
+        ...(liveRoasts ? [
+          ['/api/local-commentary-audio', localCommentaryAudio, true] as const,
+          ['/api/local-commentary', localCommentary, true] as const,
+        ] : []),
         ...(liveFollowups ? [['/api/local-profile-followup', localFollowup, true] as const] : []),
       ] as const;
       for (const [path, handler, localOnly] of routes) {
