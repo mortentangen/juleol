@@ -8,7 +8,7 @@ interface Props { sessionId: string; beerScores: BeerScore[] | null; participant
 type CommentaryTarget = Parameters<typeof requestCommentary>[1];
 
 export function useLiveCommentator({ sessionId, beerScores, participantIds, enabled }: Props) {
-    const [liveMode, setLiveMode] = useState(false);
+    const [liveMode, setLiveMode] = useState(true);
     const [comments, setComments] = useState<Record<string, Commentary>>({});
     const [pending, setPending] = useState(false);
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -35,7 +35,6 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         } catch (err) {
             const message = err instanceof Error ? err.message : 'Kunne ikke hente nissens kommentar.';
             setErrors(previous => ({ ...previous, [key]: message }));
-            if (target.kind === 'beer') setLiveMode(false);
         } finally {
             processing.current = false;
             setPending(false);
@@ -53,7 +52,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     }, [beerScores, comments, enabled, errors, fullyRatedBeerIds, liveMode, loadComment, participantIds.length, pending]);
 
     return {
-        liveMode,
+        liveMode: enabled && liveMode,
         fullyRatedBeerIds,
         comments,
         playback,
