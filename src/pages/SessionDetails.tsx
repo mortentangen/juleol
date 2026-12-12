@@ -11,6 +11,12 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import ReorderModal from '../components/ReorderModal';
 import { motion } from 'framer-motion';
 
+type BeerBringerDetails = {
+    sessionId: string;
+    participants: { user_id: string; profiles: { full_name: string | null } | null }[];
+    byBeer: Record<string, string>;
+};
+
 export default function SessionDetails() {
     const { id } = useParams<{ id: string }>();
     const { user, organizer } = useAuth();
@@ -19,7 +25,10 @@ export default function SessionDetails() {
     const [beers, setBeers] = useState<Beer[]>([]);
     const [loading, setLoading] = useState(true);
     const [isAddBeerModalOpen, setIsAddBeerModalOpen] = useState(false);
-    const [isHost, setIsHost] = useState(false);
+    const isHost = !!user && session?.host_id === user.id;
+    const [beerBringerDetails, setBeerBringerDetails] = useState<BeerBringerDetails | null>(null);
+    const [savingBringerBeer, setSavingBringerBeer] = useState<string | null>(null);
+    const [bringerError, setBringerError] = useState('');
 
     // Rating Modal State
     const [isRateModalOpen, setIsRateModalOpen] = useState(false);
@@ -50,7 +59,6 @@ export default function SessionDetails() {
                 setIsRateModalOpen(false);
                 setIsReorderModalOpen(false);
             }
-            setIsHost(sessionData.host_id === user?.id);
 
             // Fetch beers in this session
             const { data: beersData, error: beersError } = await supabase
@@ -78,6 +86,23 @@ export default function SessionDetails() {
             })) as (Beer & { addedByUserId: string })[];
             setBeers(formattedBeers);
 
+            if (sessionData.host_id === user?.id) {
+                const [participants, bringers] = await Promise.all([
+                    supabase.from('session_participants').select('user_id, profiles (full_name)').eq('session_id', id),
+                    supabase.from('session_beer_bringers').select('beer_id, user_id').eq('session_id', id),
+                ]);
+                if (participants.error || bringers.error) {
+                    setBeerBringerDetails(null);
+                    setBringerError('Kunne ikke hente hvem som tok med ølene.');
+                } else {
+                    setBeerBringerDetails({
+                        sessionId: id,
+                        participants: participants.data as unknown as BeerBringerDetails['participants'],
+                        byBeer: Object.fromEntries(bringers.data.map(row => [row.beer_id, row.user_id])),
+                    });
+                    setBringerError('');
+                }
+            }
         } catch (error) {
             console.error('Error fetching session data:', error);
         } finally {
@@ -96,6 +121,26 @@ export default function SessionDetails() {
     const handleRateClick = (beer: Beer) => {
         setSelectedBeer(beer);
         setIsRateModalOpen(true);
+    };
+
+    const saveBeerBringer = async (beerId: string, userId: string) => {
+        if (!id || !isHost || savingBringerBeer) return;
+        setSavingBringerBeer(beerId);
+        setBringerError('');
+        try {
+            const table = supabase.from('session_beer_bringers');
+            const { error } = userId
+                ? await table.upsert({ session_id: id, beer_id: beerId, user_id: userId }, { onConflict: 'session_id,beer_id' })
+                : await table.delete().eq('session_id', id).eq('beer_id', beerId);
+            if (error) throw error;
+            setBeerBringerDetails(current => current?.sessionId === id
+                ? { ...current, byBeer: { ...current.byBeer, [beerId]: userId } }
+                : current);
+        } catch {
+            setBringerError('Kunne ikke lagre «Tatt med av». Prøv igjen.');
+        } finally {
+            setSavingBringerBeer(null);
+        }
     };
 
     const handleDeleteBeer = (beerId: string) => {
@@ -260,6 +305,7 @@ export default function SessionDetails() {
             </header>
 
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                {isHost && bringerError && <p className="mb-4 text-sm text-red-300" role="alert">{bringerError}</p>}
                 {(() => {
                     const filteredBeers = beers.filter(beer => {
                         if (selectedContributorId) {
@@ -310,7 +356,27 @@ export default function SessionDetails() {
                                     refreshTrigger={ratingUpdateTrigger}
                                     onRate={session.is_active ? () => handleRateClick(beer) : undefined}
                                     onDelete={session.is_active && isHost ? () => handleDeleteBeer(beer.id) : undefined}
-                                />
+                                >
+                                    {isHost && beerBringerDetails?.sessionId === session.id && (
+                                        <label className="mb-2 block text-xs text-slate-300" onClick={event => event.stopPropagation()}>
+                                            Tatt med av
+                                            <select
+                                                aria-label={`Tatt med av – ${beer.name}`}
+                                                className="mt-1 block w-full rounded-md border border-white/10 bg-slate-800 px-2 py-1.5 text-sm text-slate-100 disabled:opacity-60"
+                                                value={beerBringerDetails.byBeer[beer.id] ?? ''}
+                                                disabled={savingBringerBeer !== null}
+                                                onChange={event => void saveBeerBringer(beer.id, event.target.value)}
+                                            >
+                                                <option value="">Ikke angitt</option>
+                                                {beerBringerDetails.participants.map(participant => (
+                                                    <option key={participant.user_id} value={participant.user_id}>
+                                                        {participant.profiles?.full_name || 'Anonym'}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                    )}
+                                </BeerCard>
                             ))}
                         </div>
                     );

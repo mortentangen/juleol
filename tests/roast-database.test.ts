@@ -120,6 +120,31 @@ test('organizer creates and closes, membership requires an open tasting and its 
     await assert.rejects(asUser(other,"select create_tasting('Smaking',current_date)"), /insufficient_privilege|permission denied/);
 });
 
+test('only the tasting host can read and change who brought a beer', async () => {
+    const client = await pool.connect();
+    try {
+        await client.query('begin');
+        const { rows: [tasting] } = await client.query("insert into sessions(name,date,host_id,is_active) values('Smaking',current_date,$1,true) returning id", [host]);
+        const { rows: [beer] } = await client.query("insert into beers(name) values('Testøl') returning id");
+        const target = [tasting.id, beer.id];
+        await client.query('insert into session_beers(session_id,beer_id) values($1,$2)', target);
+        await client.query('insert into session_participants(session_id,user_id) values($1,$2)', [tasting.id, anna]);
+        await client.query('set local role authenticated');
+        const login = (id: string) => client.query("select set_config('request.jwt.claim.sub',$1,true)", [id]);
+        const setBringer = 'insert into session_beer_bringers(session_id,beer_id,user_id) values($1,$2,$3) on conflict (session_id,beer_id) do update set user_id=excluded.user_id';
+        await login(host);
+        await client.query(setBringer, [...target, anna]);
+        assert.equal((await client.query('select user_id from session_beer_bringers')).rows[0].user_id, anna);
+        await client.query('savepoint invalid_bringers');
+        await assert.rejects(client.query(setBringer, [...target, other]), /foreign key/);
+        await client.query('rollback to invalid_bringers');
+        await login(anna);
+        assert.equal((await client.query('select user_id from session_beer_bringers')).rowCount, 0);
+        assert.equal((await client.query('delete from session_beer_bringers')).rowCount, 0);
+        await assert.rejects(client.query(setBringer, [...target, anna]), /row-level security/);
+    } finally { await client.query('rollback'); client.release(); }
+});
+
 test('text commentary preserves cache reservations, existing audio and server-only access', async () => {
     const client = await pool.connect();
     try {

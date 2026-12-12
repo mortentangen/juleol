@@ -29,6 +29,7 @@ const readDatabase = (): Database => {
     catch { db = emptyDatabase(); }
     db.participant_roast_profiles ??= [];
     db.roast_profile_followups ??= [];
+    db.session_beer_bringers ??= [];
     const seedKey = 'juleol.local.scoreboard-demo-created';
     if (!localStorage.getItem(seedKey)) {
         const sessionId = '655ee20c-fa56-4ded-a656-f0fb10112a9b';
@@ -110,11 +111,24 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
         const table = db[this.table];
         if (!table) return { data: null, error: new Error(`Ukjent tabell: ${this.table}`) };
         const visible = (row: Row) => {
+            if (this.table === 'session_beer_bringers') {
+                return db.sessions.some(session => session.id === row.session_id && session.host_id === owner);
+            }
             if (owner === localUsers[0].id || !['sessions', 'session_participants', 'ratings', 'session_beers'].includes(this.table)) return true;
             const target = this.table === 'sessions' ? row.id : row.session_id;
             return db.session_participants.some(p => p.user_id === owner && p.session_id === target);
         };
         const matches = (row: Row) => visible(row) && (!isPrivate || row.user_id === owner) && this.filters.every(filter => filter(row, db));
+        if (this.table === 'session_beer_bringers' && this.values.length) {
+            const affected = this.operation === 'update'
+                ? table.filter(matches).map(row => ({ ...row, ...this.values[0] }))
+                : this.values;
+            if (affected.some(row => !visible(row) ||
+                !db.session_beers.some(beer => beer.session_id === row.session_id && beer.beer_id === row.beer_id) ||
+                !db.session_participants.some(member => member.session_id === row.session_id && member.user_id === row.user_id))) {
+                return { data: null, error: new Error('Ølet eller deltakeren er ikke tilgjengelig i smakingen.') };
+            }
+        }
         if (this.operation !== 'select' && ['ratings', 'session_beers'].includes(this.table)) {
             const affected = ['insert', 'upsert'].includes(this.operation) ? this.values : table.filter(matches);
             if (affected.some(row => !visible(row) || !db.sessions.find(s => s.id === row.session_id)?.is_active)) {
@@ -140,6 +154,10 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
         } else if (this.operation === 'delete') {
             rows = table.filter(matches);
             db[this.table] = table.filter(row => !matches(row));
+            if (this.table === 'session_beers') {
+                db.session_beer_bringers = db.session_beer_bringers.filter(bringer =>
+                    !rows.some(beer => beer.session_id === bringer.session_id && beer.beer_id === bringer.beer_id));
+            }
         } else {
             rows = table.filter(matches);
         }
@@ -158,6 +176,7 @@ class LocalQuery implements PromiseLike<{ data: unknown; error: Error | null }> 
             ...(this.table === 'session_beers' && this.selection.includes('profiles:added_by') ? { profiles: db.profiles.find(profile => profile.id === row.added_by) ?? null } : {}),
             ...(this.table === 'ratings' && this.selection.includes('beers (') ? { beers: db.beers.find(beer => beer.id === row.beer_id) ?? null } : {}),
             ...(this.table === 'ratings' && this.selection.includes('profiles (') ? { profiles: db.profiles.find(profile => profile.id === row.user_id) ?? null } : {}),
+            ...(this.table === 'session_participants' && this.selection.includes('profiles (') ? { profiles: db.profiles.find(profile => profile.id === row.user_id) ?? null } : {}),
         }));
         if (this.singleMode) {
             if (rows.length > 1 || (rows.length === 0 && this.singleMode === 'single')) return { data: null, error: new Error('Fant ikke nøyaktig én rad') };
@@ -275,7 +294,11 @@ export async function getLocalCommentaryContext(sessionId: string, target: Comme
         if (!score || ![...memberIds].every(id => score.ratings.some(rating => rating.user_id === id))) {
             throw new Error('Vent til alle deltakerne har vurdert ølet.');
         }
-        return context(beerCommentaryFacts(score), score.ratings.map(rating => rating.user_id));
+        const bringer = session.host_id === currentUser()?.id
+            ? db.session_beer_bringers.find(row => row.session_id === sessionId && row.beer_id === target.beerId)
+            : undefined;
+        const broughtByUserId = typeof bringer?.user_id === 'string' ? bringer.user_id : undefined;
+        return context(beerCommentaryFacts(score, broughtByUserId), score.ratings.map(rating => rating.user_id));
     }
     const awards = commentaryAwards(stats.funStats);
     if (!Object.hasOwn(awards, target.award)) throw new Error('Ukjent utmerkelse.');

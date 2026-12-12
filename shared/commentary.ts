@@ -3,10 +3,12 @@ import { parseAnswers, type ProfileFollowup, type RoastProfile } from './roastPr
 
 export type CommentaryTarget = { kind: 'beer'; beerId: string } | { kind: 'award'; award: string };
 
-export function beerCommentaryFacts(score: BeerScore) {
+export function beerCommentaryFacts(score: BeerScore, broughtByUserId?: string) {
+    const bringer = score.ratings.find(rating => rating.user_id === broughtByUserId);
     return {
         kind: 'beer' as const,
         beer: score.beer.name,
+        broughtBy: bringer ? { userId: bringer.user_id, name: bringer.profiles?.full_name || 'Anonym' } : null,
         avgScore: score.avgScore,
         maxScore: 15,
         ratings: score.ratings.slice().sort((a, b) => a.user_id.localeCompare(b.user_id)).map(rating => ({

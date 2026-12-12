@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { POST as commentary } from '../api/commentary.ts';
 import { POST as commentaryAudio } from '../api/commentary-audio.ts';
 import { POST as followup } from '../api/profile-followup.ts';
@@ -15,6 +16,7 @@ let commentaryReleased = false;
 let waitForSpeech: (() => Promise<void>) | undefined;
 let hasOpenTasting = false;
 let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
+let beerBringer: string | null = null;
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
@@ -39,6 +41,7 @@ beforeEach(() => {
     user = host; complete = true; slot = 1; aiFails = false; released = false; aiBodies.length = 0; aiRequests.length = 0; calls.length = 0;
     hasOpenTasting = false;
     hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
+    beerBringer = null;
     commentaryReleased = false;
     waitForSpeech = undefined;
     previousQuestions = []; questionUpdate = undefined; profileInsert = undefined;
@@ -95,6 +98,12 @@ beforeEach(() => {
             return Response.json({ host_id: host });
         }
         if (url.pathname.endsWith('/session_participants')) return Response.json([{ user_id: host }, { user_id: guest }]);
+        if (url.pathname.endsWith('/session_beer_bringers')) {
+            assert.equal(url.searchParams.get('session_id'), `eq.${session}`);
+            assert.equal(url.searchParams.get('beer_id'), `eq.${beer}`);
+            assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
+            return Response.json(beerBringer ? { user_id: beerBringer } : null);
+        }
         if (url.pathname.endsWith('/ratings')) {
             return Response.json([host, ...(complete ? [guest] : [])].map((id, i) => ({
                 id: `${i}`, user_id: id, session_id: session, beer_id: beer,
@@ -151,9 +160,10 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(response.status, 200); assert.equal(response.headers.get('Cache-Control'), 'no-store');
     const result = await response.json();
     assert.equal(result.commentary, sampleCommentary);
-    assert.match(result.commentaryId, /^[a-f0-9]{64}$/);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
+    const versionedKey = JSON.stringify(['text', 3, 'beer', beer, context.facts]);
+    assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
     assert.equal(aiBodies.length, 1);
@@ -161,7 +171,10 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
     assert.match(messages[0].content, /taste \(Smak\).*mouthfeel \(Munnfølelse\).*overall \(Helhet\)/);
     assert.match(messages[0].content, /0 til 5.*total.*0 til 15/);
-    assert.match(messages[0].content, /Velg én eller to engelske lydtagger.*\[mischievously\]/);
+    assert.match(messages[0].content, /Legg på engelske audio tags slik Eleven v4 støtter/);
+    assert.match(messages[0].content, /\[long pause\] \[mockingly, with exaggerated surprise\]/);
+    assert.match(messages[0].content, /Roast én deltaker per kommentar/);
+    assert.match(messages[0].content, /Hvis profilen er tom.*bruk deltakerens egne ord/);
     assert.equal(context.facts.avgScore, 9.5);
     assert.deepEqual(context.facts.ratings, [
         { userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 2, overall: 3, total: 9 },
@@ -185,6 +198,17 @@ test('beer commentary refreshes when category scores change with the same total'
         userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 0, overall: 5, total: 9,
     });
 });
+test('beer commentary uses the stored bringer and refreshes when it changes', async () => {
+    const target = { sessionId: session, kind: 'beer', beerId: beer, broughtBy: host };
+    const original = await (await commentary(request(target))).json();
+    const factsAt = (index: number) => JSON.parse((aiBodies[index].messages as { content: string }[])[1].content).facts;
+    assert.equal(factsAt(0).broughtBy, null);
+
+    beerBringer = guest;
+    const updated = await (await commentary(request(target))).json();
+    assert.notEqual(updated.commentaryId, original.commentaryId);
+    assert.deepEqual(factsAt(1).broughtBy, { userId: guest, name: 'Samme Navn' });
+});
 test('award winner and profile are resolved on server using identity, not client names', async () => {
     process.env.AI_PROVIDER = 'openrouter';
     process.env.OPENROUTER_API_KEY = 'router-test';
@@ -192,7 +216,9 @@ test('award winner and profile are resolved on server using identity, not client
     assert.equal(response.status, 200);
     assert.equal((await response.json()).commentary, sampleCommentary);
     assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
-    const context = JSON.parse((aiBodies[0].messages as { content: string }[])[1].content);
+    const messages = aiBodies[0].messages as { content: string }[];
+    const context = JSON.parse(messages[1].content);
+    assert.match(messages[0].content, /For en utmerkelse, roast vinneren/);
     assert.equal(context.facts.winner.userId, guest);
     assert.equal(context.facts.winner.name, 'Samme');
     assert.equal((await commentary(request({ sessionId: session, kind: 'award', award: 'fake' }))).status, 400);

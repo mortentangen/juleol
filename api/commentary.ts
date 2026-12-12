@@ -31,7 +31,10 @@ export async function POST(request: Request): Promise<Response> {
             const score = stats.beerScores.find(s => s.beer.id === body.beerId);
             if (!score || ids.some(id => !score.ratings.some(r => r.user_id === id))) throw new HttpError(409, 'Vent til alle deltakerne har vurdert ølet.');
             targetIds = score.ratings.map(r => r.user_id);
-            facts = beerCommentaryFacts(score);
+            const { data: bringer, error: bringerError } = await client.from('session_beer_bringers').select('user_id')
+                .eq('session_id', body.sessionId).eq('beer_id', body.beerId).maybeSingle();
+            if (bringerError) throw bringerError;
+            facts = beerCommentaryFacts(score, bringer?.user_id);
         } else {
             const awards = commentaryAwards(stats.funStats);
             if (typeof body.award !== 'string' || !Object.hasOwn(awards, body.award)) throw new HttpError(400, 'Ukjent utmerkelse.');
@@ -40,8 +43,8 @@ export async function POST(request: Request): Promise<Response> {
             facts = { kind: 'award', ...award };
             targetIds = [award.winner.userId];
         }
-        // Generate a new script when the request would otherwise reuse a comment without audio tags.
-        const item = JSON.stringify(['text', 2, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        // Bump the version when a prompt change should replace previously generated scripts.
+        const item = JSON.stringify(['text', 3, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();

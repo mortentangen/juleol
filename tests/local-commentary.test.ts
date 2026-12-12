@@ -21,6 +21,9 @@ test('local commentary uses saved ratings and profiles for the eligible target',
     assert.ok(beers);
     const beerId = beers[9].beer_id;
     const target = { kind: 'beer', beerId } as const;
+    const bringerTable = () => localSupabase.from('session_beer_bringers');
+    const bringer = { session_id: sessionId, beer_id: beerId, user_id: bjorn.id };
+    assert.ifError((await bringerTable().upsert(bringer, { onConflict: 'session_id,beer_id' })).error);
     await assert.rejects(getLocalCommentaryContext(sessionId, { kind: 'beer', beerId: beers[0].beer_id }), /Vent til alle/);
 
     assert.ifError((await localSupabase.rpc('save_roast_profile', {
@@ -43,19 +46,24 @@ test('local commentary uses saved ratings and profiles for the eligible target',
         followups: [{ question: 'Hvor mange typer?', answer: 'Tolv typer' }],
     }]);
     assert.equal(first.facts.kind, 'beer');
+    assert.deepEqual(first.facts.broughtBy, { userId: bjorn.id, name: 'Bjørn' });
     assert.deepEqual(first.facts.ratings[0], {
         userId: anna.id, name: 'Anna', taste: 5, mouthfeel: 4, overall: 3, total: 12, comment: 'Smaker karamell',
     });
 
     signInLocal(bjorn.id);
     await assert.rejects(getLocalCommentaryContext(sessionId, target), /Bare arrangøren/);
+    assert.deepEqual((await bringerTable().select().eq('session_id', sessionId)).data, []);
+    assert.ok((await bringerTable().upsert({ ...bringer, user_id: anna.id }, { onConflict: 'session_id,beer_id' })).error);
     assert.ifError((await localSupabase.rpc('save_roast_profile', {
         base_answers: { ...emptyAnswers(), talent: 'Baker pepperkaker' },
         forbidden: '',
         followup_answers: [],
     })).error);
     signInLocal(anna.id);
+    assert.ifError((await bringerTable().delete().eq('session_id', sessionId).eq('beer_id', beerId)).error);
     const updated = await getLocalCommentaryContext(sessionId, target);
+    assert.equal(updated.facts.broughtBy, null);
     assert.equal(updated.profiles.find(profile => profile.userId === bjorn.id)?.answers.talent, 'Baker pepperkaker');
 
     const award = await getLocalCommentaryContext(sessionId, { kind: 'award', award: 'tasteMaster' });

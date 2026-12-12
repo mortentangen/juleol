@@ -27,7 +27,7 @@ export default function SantaComment({ comment, playback }: { comment?: Commenta
                 ) : portrait}
                 {showCommentText && (
                     <p className="min-w-0 break-words text-sm text-slate-100" role="status">
-                        {comment.text.replace(/\[[a-z][a-z -]*\]\s*/gi, '').trim()}
+                        {comment.text.replace(/\[[a-z][a-z, -]*\]\s*/gi, '').trim()}
                     </p>
                 )}
             </div>

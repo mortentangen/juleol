@@ -3,7 +3,7 @@ import type { Beer } from '../types';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { supabase } from '../lib/supabase';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 
 interface BeerCardProps {
     beer: Beer;
@@ -11,6 +11,7 @@ interface BeerCardProps {
     onDelete?: () => void;
     index?: number;
     refreshTrigger?: number;
+    children?: ReactNode;
 }
 
 interface UserRating {
@@ -19,7 +20,7 @@ interface UserRating {
     overall: number;
 }
 
-export default function BeerCard({ beer, onRate, onDelete, index = 0, refreshTrigger = 0 }: BeerCardProps) {
+export default function BeerCard({ beer, onRate, onDelete, index = 0, refreshTrigger = 0, children }: BeerCardProps) {
     const { user } = useAuth();
     const [userRating, setUserRating] = useState<UserRating | null>(null);
     const [loading, setLoading] = useState(true);
@@ -124,6 +125,7 @@ export default function BeerCard({ beer, onRate, onDelete, index = 0, refreshTri
                         )}
                     </div>
 
+                    {children}
                     {/* User Rating Display - All Categories */}
                     <div className="mt-auto space-y-1">
                         {loading ? (
