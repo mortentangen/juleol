@@ -4,7 +4,7 @@ import { POST as commentaryAudio } from './api/commentary-audio.ts'
 import { POST as followup } from './api/profile-followup.ts'
 import react from '@vitejs/plugin-react'
 import { GET } from './api/vinmonopolet.ts'
-import { generateCommentary } from './server/ai.ts'
+import { followupProvider, generateCommentary } from './server/ai.ts'
 import { apiError, HttpError, privateJson, readBody } from './server/http.ts'
 import { localFollowup } from './server/localFollowup.ts'
 import { getSpeechConfig, privateMp3, synthesizeCommentary } from './server/speech.ts'
@@ -40,12 +40,12 @@ export default defineConfig(({ mode }) => {
   for (const name of [
     'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY',
     'VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY',
-    'AI_PROVIDER', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'AI_GATEWAY_PROFILE_MODEL',
+    'AI_PROVIDER', 'AI_FOLLOWUP_PROVIDER', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'AI_GATEWAY_PROFILE_MODEL',
     'OPENROUTER_API_KEY', 'OPENROUTER_PROFILE_MODEL', 'ELEVENLABS_VOICE_ID', 'SANTA_TTS_ENABLED',
   ]) {
     if (env[name] && !process.env[name]) process.env[name] = env[name];
   }
-  const provider = process.env.AI_PROVIDER?.trim() || 'vercel';
+  const provider = followupProvider();
   const liveFollowups = provider === 'openrouter'
     ? Boolean(process.env.OPENROUTER_API_KEY)
     : Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN);

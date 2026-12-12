@@ -36,7 +36,7 @@ let profileInsert: unknown;
 const request = (data: unknown = {}, token = 'test-token', headers: Record<string, string> = {}) => new Request('https://app.test/api', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers } : headers, body: JSON.stringify(data) });
 beforeEach(() => {
     process.env.SUPABASE_URL = 'https://database.test'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test'; process.env.SUPABASE_SECRET_KEY = 'private-test';
-    for (const name of ['AI_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY', 'ELEVENLABS_VOICE_ID']) {
+    for (const name of ['AI_PROVIDER', 'AI_FOLLOWUP_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY', 'ELEVENLABS_VOICE_ID']) {
         delete process.env[name];
     }
     process.env.AI_GATEWAY_API_KEY = 'gateway-test';
@@ -172,7 +172,7 @@ test('beer commentary waits for every participant and caches the Sonnet text', a
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 7, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 8, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
@@ -509,6 +509,21 @@ test('OpenRouter follow-ups use their own key, model override and routing option
     assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
     assert.equal(aiBodies[0].model, 'openai/gpt-4.1-nano');
     assert.deepEqual(aiBodies[0].provider, { data_collection: 'deny', require_parameters: true });
+});
+
+test('follow-up provider override routes Sonnet to OpenRouter while comments use Vercel', async () => {
+    process.env.AI_PROVIDER = 'vercel';
+    process.env.AI_FOLLOWUP_PROVIDER = 'openrouter';
+    process.env.OPENROUTER_PROFILE_MODEL = 'anthropic/claude-sonnet-5.5';
+    process.env.AI_GATEWAY_PROFILE_MODEL = 'anthropic/claude-sonnet-5.5';
+    assert.equal((await followup(request(followupDraft))).status, 200);
+    assert.equal((await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).status, 200);
+    assert.deepEqual(aiRequests, [
+        { url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' },
+        { url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' },
+    ]);
+    assert.deepEqual(aiBodies.map(body => body.model), ['anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5.5']);
+    assert.equal((aiBodies[0].response_format as { type: string }).type, 'json_schema');
 });
 
 test('bad provider configuration releases the follow-up slot without sending the prompt', async () => {

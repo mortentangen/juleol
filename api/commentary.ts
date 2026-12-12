@@ -51,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
             facts = { kind: 'award', ...award, history: commentaryHistory(stats.beerScores, ids, targetIds, bringerByBeer) };
         }
         // Bump the version when a prompt or model change should replace previously generated scripts.
-        const itemParts = ['text', 7, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts];
+        const itemParts = ['text', 8, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts];
         if (regenerationId !== undefined) itemParts.push(regenerationId);
         const item = JSON.stringify(itemParts);
         const key = createHash('sha256').update(item).digest('hex');

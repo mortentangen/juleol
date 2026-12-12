@@ -30,8 +30,15 @@ async function requestCompletion(baseUrl: string, token: string | undefined, bod
     }
 }
 
-function requestTextCompletion(body: Record<string, unknown>, oidcToken: string | null) {
-    const provider = process.env.AI_PROVIDER?.trim() || 'vercel';
+function defaultProvider() {
+    return process.env.AI_PROVIDER?.trim() || 'vercel';
+}
+
+export function followupProvider() {
+    return process.env.AI_FOLLOWUP_PROVIDER?.trim() || defaultProvider();
+}
+
+function requestTextCompletion(body: Record<string, unknown>, oidcToken: string | null, provider = defaultProvider()) {
     if (provider === 'vercel') {
         const token = process.env.AI_GATEWAY_API_KEY || oidcToken || process.env.VERCEL_OIDC_TOKEN;
         return requestCompletion('https://ai-gateway.vercel.sh/v1', token, {
@@ -61,7 +68,7 @@ export async function generateFollowup(context: unknown, oidcToken: string | nul
             type: 'json_schema',
             json_schema: { name: 'followup', strict: true, schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false } },
         },
-    }, oidcToken);
+    }, oidcToken, followupProvider());
     try {
         const choice = data?.choices?.[0];
         const text = choice?.message?.content;

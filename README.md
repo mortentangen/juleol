@@ -95,14 +95,14 @@ Før produksjonsbruk:
 3. Bruk de ventende migrasjonene før du prøver nissekommentarer mot et virkelig Supabase-prosjekt. Produksjonsbygget kjører migrasjonene automatisk. Preview-bygget hopper over dette steget.
 4. Prøv kommentarer og oppfølgingsspørsmål med testprofiler før arrangementet.
 
-Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER` under **Project Settings → Environment Variables** i Vercel. Velg riktig miljø og kjør en ny deploy etter endringer. [Vercels veiledning for miljøvariabler](https://vercel.com/docs/environment-variables/managing-environment-variables)
+Velg leverandør med `AI_PROVIDER` under **Project Settings → Environment Variables** i Vercel. Sett `AI_FOLLOWUP_PROVIDER` hvis oppfølgingsspørsmålene skal bruke en egen leverandør. Når variabelen mangler, bruker også oppfølgingsspørsmålene `AI_PROVIDER`. Velg riktig miljø og kjør en ny deploy etter endringer. [Vercels veiledning for miljøvariabler](https://vercel.com/docs/environment-variables/managing-environment-variables)
 
 | `AI_PROVIDER` | Autentisering | Valgfri modellinnstilling |
 | --- | --- | --- |
 | `vercel` (standard) | Vercel OIDC når det er aktivert for prosjektet. En konfigurert `AI_GATEWAY_API_KEY` har forrang. | `AI_GATEWAY_PROFILE_MODEL` |
 | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_PROFILE_MODEL` |
 
-Vercel AI Gateway bruker `anthropic/claude-sonnet-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
+Vercel AI Gateway bruker `anthropic/claude-sonnet-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. For å bruke Sonnet 5.5 via OpenRouter til oppfølgingsspørsmål, sett `AI_FOLLOWUP_PROVIDER=openrouter` og `OPENROUTER_PROFILE_MODEL=anthropic/claude-sonnet-5.5`. Modellen for oppfølgingsspørsmål må støtte strukturert JSON.
 
 Nissekommentarer har to uavhengige miljøvariabler. Lokalt settes de i `.env.local`. På Vercel settes de per miljø før neste deploy.
 
