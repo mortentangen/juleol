@@ -17,6 +17,7 @@ let waitForSpeech: (() => Promise<void>) | undefined;
 let hasOpenTasting = false;
 let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
 let beerBringer: string | null = null;
+let commentaryReplies: { content: string; finish_reason: string }[] = [];
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
@@ -43,6 +44,7 @@ beforeEach(() => {
     hasOpenTasting = false;
     hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
     beerBringer = null;
+    commentaryReplies = [];
     commentaryReleased = false;
     waitForSpeech = undefined;
     previousQuestions = []; questionUpdate = undefined; profileInsert = undefined;
@@ -60,6 +62,8 @@ beforeEach(() => {
                 await waitForSpeech?.();
                 return new Response(sampleAudio, { headers: { 'Content-Type': 'audio/mpeg' } });
             }
+            const reply = !body.response_format && commentaryReplies.shift();
+            if (reply) return Response.json({ choices: [{ message: { content: reply.content }, finish_reason: reply.finish_reason }] });
             const content = body.response_format ? JSON.stringify({ question: 'Kan du gi et konkret eksempel?' }) : sampleCommentary;
             return Response.json({ choices: [{ message: { content } }] });
         }
@@ -163,7 +167,7 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 3, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 4, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
@@ -233,6 +237,33 @@ test('commentary releases its reservation after a provider failure and can be re
     assert.equal(commentaryReleased, true);
     aiFails = false;
     assert.equal((await (await commentary(request(data))).json()).commentary, sampleCommentary);
+});
+
+test('commentary rejects a token-limited reply and waits for an explicit retry', async () => {
+    const data = { sessionId: session, kind: 'beer', beerId: beer };
+    commentaryReplies = [{ content: '[sarcastic, dry] Nissen har sett på poengene.', finish_reason: 'length' }];
+    const response = await commentary(request(data));
+    assert.equal(response.status, 502);
+    assert.equal(aiBodies.length, 1);
+    assert.equal(commentaryReleased, true);
+    const retry = await commentary(request(data));
+    assert.equal(retry.status, 200);
+    const result = await retry.json();
+    assert.equal(result.commentary, sampleCommentary);
+    assert.equal(aiBodies.length, 2);
+    for (const body of aiBodies) {
+        assert.equal('max_completion_tokens' in body || 'max_tokens' in body, false);
+    }
+    assert.deepEqual(await (await commentary(request(data))).json(), result);
+    assert.equal(aiBodies.length, 2);
+});
+
+test('commentary rejects an unclosed audio tag without another model call', async () => {
+    commentaryReplies = [{ content: '[sarcastic, dry] Nissen har sett på poengene. [chuck', finish_reason: 'stop' }];
+    const response = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
+    assert.equal(response.status, 502);
+    assert.equal(aiBodies.length, 1);
+    assert.equal(commentaryReleased, true);
 });
 
 test('speech sends the saved comment with audio tags to ElevenLabs and caches its MP3 per voice', async () => {
@@ -333,6 +364,7 @@ test('follow-up uses draft answers, saves only the question, and respects the se
     assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
     assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
     assert.equal((aiBodies[0].response_format as { type: string }).type, 'json_schema');
+    assert.equal('max_completion_tokens' in aiBodies[0] || 'max_tokens' in aiBodies[0], false);
     const messages = aiBodies[0].messages as { content: string }[];
     assert.deepEqual(JSON.parse(messages[1].content), {
         answers: { ...emptyAnswers(), teasing: 'Sykkelutstyr' },

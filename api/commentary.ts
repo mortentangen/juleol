@@ -44,7 +44,7 @@ export async function POST(request: Request): Promise<Response> {
             targetIds = [award.winner.userId];
         }
         // Bump the version when a prompt change should replace previously generated scripts.
-        const item = JSON.stringify(['text', 3, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        const item = JSON.stringify(['text', 4, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();

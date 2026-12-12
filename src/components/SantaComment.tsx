@@ -6,8 +6,31 @@ export type CommentaryPlayback = Pick<ReturnType<typeof useCommentaryPlayback>, 
 
 const showCommentText = import.meta.env.VITE_SANTA_TEXT_ENABLED !== '0';
 
-export default function SantaComment({ comment, playback }: { comment?: Commentary; playback: CommentaryPlayback }) {
-    if (!comment) return null;
+function RetryMessage({ message, onRetry, disabled }: { message: string; onRetry: () => void; disabled?: boolean }) {
+    return (
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <p role="alert" className="text-red-300">{message}</p>
+            <button type="button" disabled={disabled} onClick={event => {
+                event.stopPropagation();
+                onRetry();
+            }} className="rounded border border-white/20 px-2 py-1 text-slate-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50">
+                Prøv igjen
+            </button>
+        </div>
+    );
+}
+
+interface Props {
+    comment?: Commentary;
+    playback: CommentaryPlayback;
+    error?: string;
+    onRetry: () => void;
+    retryDisabled?: boolean;
+}
+
+export default function SantaComment({ comment, playback, error, onRetry, retryDisabled }: Props) {
+    const generationError = error && <RetryMessage message={error} onRetry={onRetry} disabled={retryDisabled} />;
+    if (!comment) return generationError || null;
 
     const status = comment.id ? playback.statuses[comment.id] : undefined;
     const label = status === 'playing' ? 'Sett på pause' : status === 'paused' ? 'Fortsett avspilling' :
@@ -31,7 +54,8 @@ export default function SantaComment({ comment, playback }: { comment?: Commenta
                     </p>
                 )}
             </div>
-            {status === 'error' && <p role="status" className="mt-1 text-xs text-red-300">Kunne ikke spille av kommentaren.</p>}
+            {status === 'error' && <RetryMessage message="Kunne ikke spille av kommentaren." onRetry={() => playback.toggle(comment)} />}
+            {generationError}
         </div>
     );
 }

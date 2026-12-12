@@ -11,7 +11,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     const [liveMode, setLiveMode] = useState(false);
     const [comments, setComments] = useState<Record<string, Commentary>>({});
     const [pending, setPending] = useState(false);
-    const [error, setError] = useState('');
+    const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const processing = useRef(false);
     const playback = useCommentaryPlayback(sessionId);
     const { enqueue } = playback;
@@ -20,14 +20,15 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         if (!enabled || processing.current) return;
         processing.current = true;
         setPending(true);
-        setError('');
         const key = target.kind === 'beer' ? target.beerId : target.award;
         try {
             const comment = await requestCommentary(sessionId, target);
             setComments(previous => ({ ...previous, [key]: comment }));
+            setErrors(previous => previous[key] ? { ...previous, [key]: undefined } : previous);
             enqueue(comment);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Kunne ikke hente nissens kommentar.');
+            const message = err instanceof Error ? err.message : 'Kunne ikke hente nissens kommentar.';
+            setErrors(previous => ({ ...previous, [key]: message }));
             if (target.kind === 'beer') setLiveMode(false);
         } finally {
             processing.current = false;
@@ -37,20 +38,21 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
 
     useEffect(() => {
         if (!enabled || !liveMode || pending || !participantIds.length) return;
-        const next = beerScores.find(score => !comments[score.beer.id] &&
+        const next = beerScores.find(score => !comments[score.beer.id] && !errors[score.beer.id] &&
             participantIds.every(id => score.ratings.some(r => r.user_id === id)));
         if (!next) return;
         const queued = window.setTimeout(() => void loadComment({ kind: 'beer', beerId: next.beer.id }), 0);
         return () => window.clearTimeout(queued);
-    }, [beerScores, comments, enabled, liveMode, loadComment, participantIds, pending]);
+    }, [beerScores, comments, enabled, errors, liveMode, loadComment, participantIds, pending]);
 
     return {
         liveMode,
         comments,
         playback,
         pending,
-        error,
+        errors,
+        retryBeer: (beerId: string) => loadComment({ kind: 'beer', beerId }),
         showAward: (award: string) => loadComment({ kind: 'award', award }),
-        toggleLiveMode: () => { setError(''); setLiveMode(value => !value); },
+        toggleLiveMode: () => setLiveMode(value => !value),
     };
 }

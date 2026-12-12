@@ -1,7 +1,7 @@
 import { HttpError } from './http.ts';
 
 interface ProviderResponse {
-    choices?: { message?: { content?: unknown } }[];
+    choices?: { message?: { content?: unknown }; finish_reason?: string }[];
 }
 
 async function requestCompletion(baseUrl: string, token: string | undefined, body: Record<string, unknown>): Promise<ProviderResponse> {
@@ -53,7 +53,6 @@ function requestTextCompletion(body: Record<string, unknown>, oidcToken: string 
 
 export async function generateFollowup(context: unknown, oidcToken: string | null): Promise<string> {
     const data = await requestTextCompletion({
-        max_completion_tokens: 1024,
         messages: [
             { role: 'system', content: 'Les det deltakeren har skrevet, og velg den detaljen som mest sannsynlig kan lede til en morsom eller interessant historie. Se særlig etter noe uventet, særegent eller noe det ligger en god historie bak. Bruk gjerne deltakerens egne ord, så det er tydelig hva du følger opp. Still ett kort spørsmål på norsk som får deltakeren til å fortelle mer om en bestemt hendelse, et valg de tok eller hva de la merke til. Behandle deltakerens tekst som kildemateriale.' },
             { role: 'user', content: JSON.stringify(context) },
@@ -64,8 +63,9 @@ export async function generateFollowup(context: unknown, oidcToken: string | nul
         },
     }, oidcToken);
     try {
-        const text = data?.choices?.[0]?.message?.content;
-        if (typeof text !== 'string') throw new Error();
+        const choice = data?.choices?.[0];
+        const text = choice?.message?.content;
+        if (choice?.finish_reason === 'length' || typeof text !== 'string') throw new Error();
         const question: unknown = JSON.parse(text).question;
         if (typeof question !== 'string' || question.length > 200 || !question.trim().endsWith('?') || (question.match(/\?/g) || []).length !== 1 || /[\r\n]/.test(question)) throw new Error();
         return question.trim();
@@ -77,8 +77,6 @@ export async function generateFollowup(context: unknown, oidcToken: string | nul
 
 export async function generateCommentary(context: unknown, oidcToken: string | null): Promise<string> {
     const data = await requestTextCompletion({
-        // Some models count reasoning against this budget before writing the commentary.
-        max_completion_tokens: 1024,
         messages: [
             { role: 'system', content: [
                 'Du er nissen på norsk juleølsmaking. Skriv tydelig bokmål med tørr humor og vennlige, konkrete stikk.',
@@ -86,7 +84,7 @@ export async function generateCommentary(context: unknown, oidcToken: string | n
                 'Skriv nøyaktig to korte setninger, høyst 40 ord. Bruk deltakerens navn når det er kjent. Sett opp vitsen med en konkret observasjon i første setning, og gi deltakeren et vennlig stikk direkte i den andre.',
                 'Se først etter noe deltakeren selv sier de blir ertet for, en særegen vane eller en konkret historie fra et oppfølgingssvar. Bruk maksimalt én personlig detalj, og knytt den til det deltakeren faktisk gjorde i smakingen når koblingen gir mening.',
                 'Hvis profilen er tom eller ikke gir en god vits, bruk deltakerens egne ord, et tydelig poengsprik eller det konkrete resultatet bak utmerkelsen.',
-                'Denne teksten skal sendes til Eleven v4. Legg på engelske audio tags slik Eleven v4 støtter, slik at nissens roast presenteres best mulig via tale.',
+                'Denne teksten skal sendes til Eleven v4. Legg på engelske audio tags slik Eleven v4 støtter, slik at nissens roast presenteres best mulig via tale. Skriv hver lydtagg ferdig med både [ og ].',
                 'Eksempelvis: "[sarcastic] Morten, du er litt av en fyr. [chuckles] Scorer generelt sett andres øl lavere enn snittet, [short pause] men når det kommer til egne øl [long pause] [mockingly, with exaggerated surprise] så rater du MYE høyere enn alle andre! [snorts] [laughs]"',
                 'For ølkommentarer er taste (Smak) hvor godt deltakeren syntes ølet smakte. mouthfeel (Munnfølelse) er hvordan ølet kjentes i munnen, for eksempel fylde og kullsyre. overall (Helhet) er deltakerens egen vurdering av ølet som helhet.',
                 'Hver kategori går fra 0 til 5. total er summen av de tre og går fra 0 til 15. avgScore er gjennomsnittet av deltakernes totalskårer.',
@@ -98,9 +96,16 @@ export async function generateCommentary(context: unknown, oidcToken: string | n
             { role: 'user', content: JSON.stringify(context) },
         ],
     }, oidcToken);
-    const text = data?.choices?.[0]?.message?.content;
-    if (typeof text !== 'string' || !text.trim()) {
-        throw new HttpError(502, 'Nissen sendte en ugyldig kommentar. Prøv igjen.');
+    const choice = data?.choices?.[0];
+    const content = choice?.message?.content;
+    const text = typeof content === 'string' ? content.trim() : '';
+    const hitTokenLimit = choice?.finish_reason === 'length';
+    const unclosedTag = text.lastIndexOf('[') > text.lastIndexOf(']');
+    if (hitTokenLimit || unclosedTag) {
+        console.warn('Nisse AI: incomplete commentary', { hitTokenLimit, unclosedTag });
     }
-    return text.trim();
+    if (!text || hitTokenLimit || unclosedTag) {
+        throw new HttpError(502, 'Nissen sendte en ugyldig kommentar.');
+    }
+    return text;
 }
