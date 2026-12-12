@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { adminClient, apiError, authenticate, gatewayOidcToken, HttpError, privateJson, readBody, uuid } from '../server/http.ts';
 import { generateCommentary } from '../server/ai.ts';
+import { getSpeechConfig } from '../server/speech.ts';
 import { beerCommentaryFacts, commentaryAwards, commentaryProfiles } from '../shared/commentary.ts';
 import { calculateLeaderboardStats } from '../src/services/leaderboardService.ts';
 import type { RatingWithRelations } from '../src/types/index.ts';
@@ -44,7 +45,8 @@ export async function POST(request: Request): Promise<Response> {
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();
         if (cacheError) throw cacheError;
-        if (saved?.commentary) return privateJson({ commentary: saved.commentary, commentaryId: key });
+        const commentaryId = getSpeechConfig() ? key : null;
+        if (saved?.commentary) return privateJson({ commentary: saved.commentary, commentaryId });
         const { data: profiles, error: profileError } = await admin.from('participant_roast_profiles').select('user_id,answers,boundaries').in('user_id', targetIds);
         if (profileError) throw profileError;
         const { data: followups, error: followupError } = await admin.from('roast_profile_followups').select('user_id,question,answer').in('user_id', targetIds).not('question', 'is', null);
@@ -61,7 +63,7 @@ export async function POST(request: Request): Promise<Response> {
             const { error: saveError } = await cache.update({ commentary, reservation: null, reserved_until: null })
                 .eq('session_id', body.sessionId).eq('item', key).eq('reservation', token).select('item').single();
             if (saveError) throw saveError;
-            return privateJson({ commentary, commentaryId: key });
+            return privateJson({ commentary, commentaryId });
         } catch (error) {
             await cache.delete().eq('session_id', body.sessionId).eq('item', key).eq('reservation', token);
             throw error;

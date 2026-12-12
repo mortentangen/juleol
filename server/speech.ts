@@ -3,13 +3,19 @@ import { HttpError } from './http.ts';
 export const speechModel = 'elevenlabs/eleven-v4';
 const maxAudioBytes = 1024 * 1024;
 
+function isSpeechEnabled() {
+    return process.env.SANTA_TTS_ENABLED === '1';
+}
+
 export function getSpeechConfig() {
+    if (!isSpeechEnabled()) return null;
     const key = process.env.OPENROUTER_API_KEY?.trim();
     const voice = process.env.ELEVENLABS_VOICE_ID?.trim();
     return key && voice ? { key, voice } : null;
 }
 
 export function requireSpeechConfig() {
+    if (!isSpeechEnabled()) throw new HttpError(403, 'Opplesing av nissekommentarer er slått av.');
     const config = getSpeechConfig();
     if (!config) throw new HttpError(503, 'Nissens stemme er ikke konfigurert på serveren ennå.');
     return config;

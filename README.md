@@ -104,13 +104,13 @@ Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER
 
 Vercel AI Gateway bruker `anthropic/claude-haiku-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
 
-Opplesing bruker `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` på serveren uansett verdi for `AI_PROVIDER`. Bruk en nøkkel fra OpenRouter-arbeidsområdet der ElevenLabs-nøkkelen med tilgang til stemmen er koblet til. Eleven v4 får den ferdige kommentaren, og lydklippet lagres i smakingens private cache. Hvis nettleseren stopper automatisk avspilling, velger arrangøren «Spill av kommentaren».
+Sett `SANTA_TTS_ENABLED=1` i `.env.local` for opplesing. Med `0` eller uten variabelen vises nissekommentarene som tekst. På Vercel settes variabelen per miljø. Opplesing bruker `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` på serveren uansett verdi for `AI_PROVIDER`. Bruk en nøkkel fra OpenRouter-arbeidsområdet der ElevenLabs-nøkkelen med tilgang til stemmen er koblet til. Eleven v4 får den ferdige kommentaren, og lydklippet lagres i smakingens private cache. Hvis nettleseren stopper automatisk avspilling, velger arrangøren «Spill av kommentaren».
 
 I lokal utvikling lagres profilene i nettleseren, med isolasjon mellom testbrukere. Med `AI_GATEWAY_API_KEY` i `.env.local` lager Vercel AI Gateway oppfølgingsspørsmål når du starter `npm run dev` og åpner appen på `localhost`. Hvis kontoen ikke har tilgang til standardmodellen, sett `AI_GATEWAY_PROFILE_MODEL` til en tilgjengelig modell med støtte for strukturert JSON. Start utviklingsserveren på nytt etter endringer i `.env.local`. Spørsmålene lagres i nettleseren, og grensefeltet sendes aldri med. Uten AI-legitimasjon brukes eksempelspørsmål. Nissekommentarer bruker eksempeltekster med mindre du aktiverer dem som beskrevet nedenfor. RLS verifiseres separat mot ekte PostgreSQL.
 
 ### Prøv modellgenererte nissekommentarer i appen
 
-1. Sett `AI_GATEWAY_API_KEY` i `.env.local` for standardleverandøren, eller sett `AI_PROVIDER=openrouter` og `OPENROUTER_API_KEY`. Sett både `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` for å teste opplesing.
+1. Sett `AI_GATEWAY_API_KEY` i `.env.local` for standardleverandøren, eller sett `AI_PROVIDER=openrouter` og `OPENROUTER_API_KEY`. Sett `SANTA_TTS_ENABLED=1`, `OPENROUTER_API_KEY` og `ELEVENLABS_VOICE_ID` for å teste opplesing.
 2. Start appen med `VITE_LOCAL_LIVE_ROASTS=1 npm run dev` og åpne adressen på `localhost`.
 3. Logg inn som Anna og lagre fiktive svar under «Min nisseprofil». Åpne testsmakingen med eksempelvurderinger og velg «Nissen» i resultatlisten. I testsmakingen har alle fire allerede vurdert Testjuleøl 10. Du kan også legge inn egne vurderinger med testbrukerne eller klikke på en utmerkelse i resultatlisten.
 4. Oppdater resultatlisten og velg «Nissen» igjen for en ny kommentar etter at du har endret en vurdering, en profil eller prompten.

@@ -15,7 +15,7 @@ export default function SantaComment({ comment, playback }: { comment?: Commenta
                 <div aria-live="polite" aria-atomic="true">
                     {comment && <>
                         <p className="text-xs font-semibold text-amber-300">Nissens kommentar</p>
-                        <p className="mt-0.5 break-words text-sm text-slate-100">{comment.text}</p>
+                        <p className="mt-0.5 break-words text-sm text-slate-100">{comment.text.replace(/\[[a-z][a-z -]*\]\s*/gi, '').trim()}</p>
                     </>}
                 </div>
                 {comment?.id && (

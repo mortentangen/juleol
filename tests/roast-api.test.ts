@@ -33,6 +33,9 @@ beforeEach(() => {
         delete process.env[name];
     }
     process.env.AI_GATEWAY_API_KEY = 'gateway-test';
+    process.env.SANTA_TTS_ENABLED = '1';
+    process.env.OPENROUTER_API_KEY = 'router-test';
+    process.env.ELEVENLABS_VOICE_ID = testVoice;
     user = host; complete = true; slot = 1; aiFails = false; released = false; aiBodies.length = 0; aiRequests.length = 0; calls.length = 0;
     hasOpenTasting = false;
     hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
@@ -228,6 +231,24 @@ test('speech reads only the saved comment with the configured ElevenLabs voice a
     delete process.env.ELEVENLABS_VOICE_ID;
     assert.equal((await commentaryAudio(request(target))).status, 503);
     assert.equal(aiRequests.length, 3);
+});
+
+test('disabling speech returns text and blocks playback of previously cached audio', async () => {
+    const target = { sessionId: session, kind: 'beer', beerId: beer };
+    const { commentaryId } = await (await commentary(request(target))).json();
+    const audioTarget = { sessionId: session, commentaryId };
+    assert.equal((await commentaryAudio(request(audioTarget))).status, 200);
+
+    for (const setting of ['0', undefined]) {
+        if (setting === undefined) delete process.env.SANTA_TTS_ENABLED;
+        else process.env.SANTA_TTS_ENABLED = setting;
+        assert.deepEqual(await (await commentary(request(target))).json(), {
+            commentary: sampleCommentary,
+            commentaryId: null,
+        });
+        assert.equal((await commentaryAudio(request(audioTarget))).status, 403);
+    }
+    assert.equal(aiRequests.length, 2);
 });
 
 test('speech requires an organizer and a saved comment in the requested tasting', async () => {

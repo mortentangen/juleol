@@ -166,7 +166,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                     ? 'border-red-500/60 text-red-300 animate-pulse'
                                     : 'text-slate-100 hover:bg-white/15'
                                     }`}
-                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Vis og les opp kommentarer når alle har vurdert et øl"}
+                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Kommenter når alle har vurdert et øl"}
                             >
                                 {liveMode ? <Radio className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
                                 <span>Nissen</span>
