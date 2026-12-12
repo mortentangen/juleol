@@ -19,7 +19,7 @@ export default function Leaderboard() {
 
 function TastingLeaderboard({ id }: { id?: string }) {
     const [sessionName, setSessionName] = useState('');
-    const [beerScores, setBeerScores] = useState<BeerScore[]>([]);
+    const [loadedBeerScores, setBeerScores] = useState<BeerScore[] | null>(null);
     const [voterStats, setVoterStats] = useState<VoterStats[]>([]);
     const [funStats, setFunStats] = useState<FunStats>({});
     const [filterCriteria, setFilterCriteria] = useState<FilterCriteria>('all');
@@ -28,9 +28,10 @@ function TastingLeaderboard({ id }: { id?: string }) {
     const [isHost, setIsHost] = useState(false);
     const [participantIds, setParticipantIds] = useState<string[]>([]);
     const [expandedBeerId, setExpandedBeerId] = useState<string | null>(null);
+    const beerScores = loadedBeerScores ?? [];
 
-    const { liveMode, toggleLiveMode, comments, pending, errors, retryBeer, showAward, playback } = useLiveCommentator({
-        sessionId: id || '', beerScores, participantIds, enabled: isHost,
+    const { liveMode, toggleLiveMode, fullyRatedBeerIds, comments, pending, errors, retryBeer, showAward, playback } = useLiveCommentator({
+        sessionId: id || '', beerScores: loadedBeerScores, participantIds, enabled: isHost,
     });
 
     const fetchLeaderboardData = useCallback(async () => {
@@ -165,7 +166,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                     ? 'border-red-500/60 text-red-300 animate-pulse'
                                     : 'text-slate-100 hover:bg-white/15'
                                     }`}
-                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Kommenter når alle har vurdert et øl"}
+                                title={!isHost ? "Bare arrangøren kan starte nissen" : "Kommenter øl som er ferdig vurdert siden resultatlisten ble åpnet"}
                             >
                                 {liveMode ? <Radio className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                                 <span>Nissen</span>
@@ -294,7 +295,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                         playback={playback}
                                         error={errors[score.beer.id]}
                                         onRetry={() => void retryBeer(score.beer.id)}
-                                        onRegenerate={() => void retryBeer(score.beer.id)}
+                                        onRegenerate={fullyRatedBeerIds.has(score.beer.id) ? () => void retryBeer(score.beer.id) : undefined}
                                         retryDisabled={pending}
                                     />}
 

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestCommentary } from '../services/aiService';
 import type { Commentary } from '../services/aiService';
 import type { BeerScore } from '../types';
 import { useCommentaryPlayback } from './useCommentaryPlayback';
 
-interface Props { sessionId: string; beerScores: BeerScore[]; participantIds: string[]; enabled: boolean }
+interface Props { sessionId: string; beerScores: BeerScore[] | null; participantIds: string[]; enabled: boolean }
 type CommentaryTarget = Parameters<typeof requestCommentary>[1];
 
 export function useLiveCommentator({ sessionId, beerScores, participantIds, enabled }: Props) {
@@ -13,8 +13,12 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     const [pending, setPending] = useState(false);
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const processing = useRef(false);
+    const ratedOnPageLoad = useRef<ReadonlySet<string> | null>(null);
     const playback = useCommentaryPlayback(sessionId);
     const { discard, enqueue } = playback;
+    const fullyRatedBeerIds = useMemo(() => new Set(beerScores && participantIds.length ? beerScores
+        .filter(score => participantIds.every(id => score.ratings.some(rating => rating.user_id === id)))
+        .map(score => score.beer.id) : []), [beerScores, participantIds]);
 
     const loadComment = useCallback(async (target: CommentaryTarget, previousComment?: Commentary) => {
         if (!enabled || processing.current) return;
@@ -39,16 +43,18 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     }, [discard, enabled, enqueue, sessionId]);
 
     useEffect(() => {
-        if (!enabled || !liveMode || pending || !participantIds.length) return;
-        const next = beerScores.find(score => !comments[score.beer.id] && !errors[score.beer.id] &&
-            participantIds.every(id => score.ratings.some(r => r.user_id === id)));
+        if (!beerScores || !participantIds.length) return;
+        const alreadyRated = ratedOnPageLoad.current ??= fullyRatedBeerIds;
+        if (!enabled || !liveMode || pending) return;
+        const next = [...fullyRatedBeerIds].find(id => !alreadyRated.has(id) && !comments[id] && !errors[id]);
         if (!next) return;
-        const queued = window.setTimeout(() => void loadComment({ kind: 'beer', beerId: next.beer.id }), 0);
+        const queued = window.setTimeout(() => void loadComment({ kind: 'beer', beerId: next }), 0);
         return () => window.clearTimeout(queued);
-    }, [beerScores, comments, enabled, errors, liveMode, loadComment, participantIds, pending]);
+    }, [beerScores, comments, enabled, errors, fullyRatedBeerIds, liveMode, loadComment, participantIds.length, pending]);
 
     return {
         liveMode,
+        fullyRatedBeerIds,
         comments,
         playback,
         pending,
