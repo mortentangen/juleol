@@ -285,6 +285,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                         playback={playback}
                                         error={errors[score.beer.id]}
                                         onRetry={() => void retryBeer(score.beer.id)}
+                                        onRegenerate={() => void retryBeer(score.beer.id)}
                                         retryDisabled={pending}
                                     />}
 

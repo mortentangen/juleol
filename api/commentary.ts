@@ -14,6 +14,8 @@ export async function POST(request: Request): Promise<Response> {
         if (organizer !== true) throw new HttpError(403, 'Bare arrangøren kan starte nissen.');
         const body = await readBody(request);
         if (!uuid(body.sessionId) || !['beer', 'award'].includes(String(body.kind))) throw new HttpError(400, 'Ugyldig smaking eller kommentar.');
+        const regenerationId = body.regenerationId;
+        if (regenerationId !== undefined && (body.kind !== 'beer' || !uuid(regenerationId))) throw new HttpError(400, 'Ugyldig forespørsel om ny ølkommentar.');
         const { data: session, error: sessionError } = await client.from('sessions').select('host_id').eq('id', body.sessionId).maybeSingle();
         if (sessionError) throw sessionError;
         if (!session?.host_id) throw new HttpError(404, 'Fant ikke smakingen.');
@@ -49,7 +51,9 @@ export async function POST(request: Request): Promise<Response> {
             facts = { kind: 'award', ...award, history: commentaryHistory(stats.beerScores, ids, targetIds, bringerByBeer) };
         }
         // Bump the version when a prompt or model change should replace previously generated scripts.
-        const item = JSON.stringify(['text', 7, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        const itemParts = ['text', 7, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts];
+        if (regenerationId !== undefined) itemParts.push(regenerationId);
+        const item = JSON.stringify(itemParts);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();

@@ -222,6 +222,24 @@ test('beer commentary uses the stored bringer and refreshes when it changes', as
     assert.notEqual(updated.commentaryId, original.commentaryId);
     assert.deepEqual(factsAt(1).broughtBy, { userId: guest, name: 'Samme Navn' });
 });
+test('regenerating a beer comment creates a new script and audio cache entry', async () => {
+    const target = { sessionId: session, kind: 'beer', beerId: beer };
+    const first = await (await commentary(request(target))).json();
+    const regeneratedTarget = { ...target, regenerationId: 'dfdf76d1-2fce-4822-b7ef-b1688b22d4e9' };
+    const newText = '[dry] Nissen gir dette ølet plass på barnebordet.';
+    commentaryReplies = [{ content: newText, finish_reason: 'stop' }];
+
+    const regenerated = await (await commentary(request(regeneratedTarget))).json();
+    assert.equal(regenerated.commentary, newText);
+    assert.notEqual(regenerated.commentaryId, first.commentaryId);
+    assert.deepEqual(await (await commentary(request(regeneratedTarget))).json(), regenerated);
+    assert.deepEqual(await (await commentary(request(target))).json(), first);
+    assert.equal(aiBodies.length, 2);
+
+    assert.equal((await commentaryAudio(request({ sessionId: session, commentaryId: first.commentaryId }))).status, 200);
+    assert.equal((await commentaryAudio(request({ sessionId: session, commentaryId: regenerated.commentaryId }))).status, 200);
+    assert.deepEqual(aiBodies.slice(2).map(body => body.input), [first.commentary, newText]);
+});
 test('beer roasts use only completed earlier beers and compare own and other beers with known bringers', async () => {
     const historicalBeer = (id: string, name: string, hour: string, totals: number[]) => totals.map((points, index) => ({
         user_id: [host, guest][index], beer_id: id, session_id: session, beers: { id, name },

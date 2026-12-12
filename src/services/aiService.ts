@@ -18,7 +18,7 @@ export interface Commentary {
     id: string | null;
 }
 
-export async function requestCommentary(sessionId: string, target: CommentaryTarget): Promise<Commentary> {
+export async function requestCommentary(sessionId: string, target: CommentaryTarget, regenerationId?: string): Promise<Commentary> {
     if (import.meta.env.DEV && import.meta.env.VITE_LOCAL_LIVE_ROASTS !== '1') {
         const text = target.kind === 'beer'
             ? 'Nissen har sett på poengene. Dette ølet får plass ved julebordet.'
@@ -27,10 +27,10 @@ export async function requestCommentary(sessionId: string, target: CommentaryTar
     }
     const response = import.meta.env.DEV
         ? await requestApi('/api/local-commentary', await getLocalCommentaryContext(sessionId, target))
-        : await requestApi('/api/commentary', { sessionId, ...target });
+        : await requestApi('/api/commentary', { sessionId, ...target, regenerationId });
     const { commentary, commentaryId, speechEnabled } = await response.json();
     if (typeof commentary !== 'string' || !commentary.trim()) throw new Error('Nissen sendte en ugyldig kommentar.');
-    const id = typeof commentaryId === 'string' ? commentaryId : import.meta.env.DEV && speechEnabled === true ? `local:${commentary}` : null;
+    const id = typeof commentaryId === 'string' ? commentaryId : import.meta.env.DEV && speechEnabled === true ? `local:${regenerationId ?? commentary}` : null;
     return { text: commentary, id };
 }
 

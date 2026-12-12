@@ -4,7 +4,7 @@ import { requestCommentaryAudio } from '../services/aiService';
 import type { Commentary } from '../services/aiService';
 
 type Clip = Commentary & { id: string };
-export type PlaybackStatus = 'loading' | 'playing' | 'paused' | 'ready' | 'error';
+export type PlaybackStatus = 'loading' | 'playing' | 'paused' | 'ready' | 'finished' | 'error';
 
 async function playSantaBells(audio: HTMLAudioElement, signal: AbortSignal) {
     const listeners = new AbortController();
@@ -66,17 +66,17 @@ export function useCommentaryPlayback(sessionId: string) {
         let player = active.current;
         if (player?.id === clip.id && !player.audio.paused && !player.audio.ended) return;
         if (player?.id !== clip.id) {
-            if (player) setStatus(player.id, 'ready');
+            if (player && !player.audio.ended) setStatus(player.id, 'ready');
             releasePlayer();
             const audio = new Audio();
             const controller = new AbortController();
             const { signal } = controller;
             const isSpeech = () => audio.src === urls.current.get(clip.id);
             audio.addEventListener('ended', () => {
-                if (isSpeech() && audio.ended) setStatus(clip.id, 'ready');
+                if (isSpeech() && audio.ended) setStatus(clip.id, 'finished');
             }, { signal });
             audio.addEventListener('pause', () => {
-                if (isSpeech() && audio.paused) setStatus(clip.id, audio.ended ? 'ready' : 'paused');
+                if (isSpeech() && audio.paused && !audio.ended) setStatus(clip.id, 'paused');
             }, { signal });
             audio.addEventListener('error', () => {
                 if (isSpeech()) playbackFailed(clip.id, signal);
@@ -127,6 +127,19 @@ export function useCommentaryPlayback(sessionId: string) {
         enqueue: useCallback(({ id, text }: Commentary) => {
             if (id) setQueue(previous => previous.some(clip => clip.id === id) ? previous : [...previous, { id, text }]);
         }, []),
+        discard: useCallback((id: string | null) => {
+            if (!id) return;
+            if (active.current?.id === id) releasePlayer();
+            const url = urls.current.get(id);
+            if (url) URL.revokeObjectURL(url);
+            urls.current.delete(id);
+            setQueue(previous => previous.filter(clip => clip.id !== id));
+            setStatuses(previous => {
+                const next = { ...previous };
+                delete next[id];
+                return next;
+            });
+        }, [releasePlayer]),
         toggle: ({ id, text }: Commentary) => {
             if (!id) return;
             setQueue(previous => previous.filter(clip => clip.id !== id));

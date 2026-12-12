@@ -14,15 +14,17 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
     const [errors, setErrors] = useState<Record<string, string | undefined>>({});
     const processing = useRef(false);
     const playback = useCommentaryPlayback(sessionId);
-    const { enqueue } = playback;
+    const { discard, enqueue } = playback;
 
-    const loadComment = useCallback(async (target: CommentaryTarget) => {
+    const loadComment = useCallback(async (target: CommentaryTarget, previousComment?: Commentary) => {
         if (!enabled || processing.current) return;
         processing.current = true;
         setPending(true);
         const key = target.kind === 'beer' ? target.beerId : target.award;
         try {
-            const comment = await requestCommentary(sessionId, target);
+            const regenerationId = previousComment ? crypto.randomUUID() : undefined;
+            const comment = await requestCommentary(sessionId, target, regenerationId);
+            if (previousComment) discard(previousComment.id);
             setComments(previous => ({ ...previous, [key]: comment }));
             setErrors(previous => previous[key] ? { ...previous, [key]: undefined } : previous);
             enqueue(comment);
@@ -34,7 +36,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
             processing.current = false;
             setPending(false);
         }
-    }, [enabled, enqueue, sessionId]);
+    }, [discard, enabled, enqueue, sessionId]);
 
     useEffect(() => {
         if (!enabled || !liveMode || pending || !participantIds.length) return;
@@ -51,7 +53,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         playback,
         pending,
         errors,
-        retryBeer: (beerId: string) => loadComment({ kind: 'beer', beerId }),
+        retryBeer: (beerId: string) => loadComment({ kind: 'beer', beerId }, comments[beerId]),
         showAward: (award: string) => loadComment({ kind: 'award', award }),
         toggleLiveMode: () => setLiveMode(value => !value),
     };
