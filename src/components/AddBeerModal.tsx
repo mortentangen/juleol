@@ -34,7 +34,7 @@ const INITIAL_FORM_DATA: BeerFormData = {
 
 export default function AddBeerModal({ isOpen, onClose, sessionId, onBeerAdded }: AddBeerModalProps) {
     const { user } = useAuth();
-    const [activeTab, setActiveTab] = useState<'manual' | 'url' | 'existing'>('manual');
+    const [activeTab, setActiveTab] = useState<'manual' | 'url' | 'existing'>('url');
     const [loading, setLoading] = useState(false);
     const [formData, setFormData] = useState<BeerFormData>(INITIAL_FORM_DATA);
     const [importNotice, setImportNotice] = useState('');
@@ -116,7 +116,7 @@ export default function AddBeerModal({ isOpen, onClose, sessionId, onBeerAdded }
     };
 
     return (
-        <AnimatePresence>
+        <AnimatePresence onExitComplete={() => setActiveTab('url')}>
             {isOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
                     <motion.div
@@ -143,6 +143,15 @@ export default function AddBeerModal({ isOpen, onClose, sessionId, onBeerAdded }
                         {/* Tabs */}
                         <div className="flex border-b border-white/10 overflow-x-auto">
                             <button
+                                onClick={() => setActiveTab('url')}
+                                className={`flex-1 py-3 px-4 text-sm font-medium transition-colors whitespace-nowrap ${activeTab === 'url'
+                                    ? 'text-amber-500 border-b-2 border-amber-500 bg-white/5'
+                                    : 'text-slate-400 hover:text-white hover:bg-white/5'
+                                    }`}
+                            >
+                                Vinmonopolet
+                            </button>
+                            <button
                                 onClick={() => setActiveTab('manual')}
                                 className={`flex-1 py-3 px-4 text-sm font-medium transition-colors whitespace-nowrap ${activeTab === 'manual'
                                     ? 'text-amber-500 border-b-2 border-amber-500 bg-white/5'
@@ -159,15 +168,6 @@ export default function AddBeerModal({ isOpen, onClose, sessionId, onBeerAdded }
                                     }`}
                             >
                                 Eksisterende øl
-                            </button>
-                            <button
-                                onClick={() => setActiveTab('url')}
-                                className={`flex-1 py-3 px-4 text-sm font-medium transition-colors whitespace-nowrap ${activeTab === 'url'
-                                    ? 'text-amber-500 border-b-2 border-amber-500 bg-white/5'
-                                    : 'text-slate-400 hover:text-white hover:bg-white/5'
-                                    }`}
-                            >
-                                Vinmonopolet
                             </button>
                         </div>
 
