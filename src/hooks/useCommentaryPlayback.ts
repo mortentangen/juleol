@@ -1,9 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import santaBells from '../assets/santa-bells.wav';
 import { requestCommentaryAudio } from '../services/aiService';
 import type { Commentary } from '../services/aiService';
 
 type Clip = Commentary & { id: string };
 export type PlaybackStatus = 'loading' | 'playing' | 'paused' | 'ready' | 'error';
+
+async function playSantaBells(audio: HTMLAudioElement, signal: AbortSignal) {
+    const listeners = new AbortController();
+    const listenerSignal = AbortSignal.any([signal, listeners.signal]);
+    try {
+        await new Promise<void>((resolve, reject) => {
+            audio.addEventListener('ended', () => resolve(), { signal: listenerSignal });
+            audio.addEventListener('error', () => resolve(), { signal: listenerSignal });
+            signal.addEventListener('abort', () => resolve(), { signal: listenerSignal });
+            audio.src = santaBells;
+            void audio.play().catch((error: unknown) => {
+                if (error instanceof DOMException && error.name === 'NotAllowedError') reject(error);
+                else resolve();
+            });
+        });
+    } finally {
+        listeners.abort();
+    }
+}
 
 export function useCommentaryPlayback(sessionId: string) {
     const [queue, setQueue] = useState<Clip[]>([]);
@@ -51,9 +71,16 @@ export function useCommentaryPlayback(sessionId: string) {
             const audio = new Audio();
             const controller = new AbortController();
             const { signal } = controller;
-            audio.addEventListener('ended', () => setStatus(clip.id, 'ready'), { signal });
-            audio.addEventListener('pause', () => setStatus(clip.id, audio.ended ? 'ready' : 'paused'), { signal });
-            audio.addEventListener('error', () => playbackFailed(clip.id, signal), { signal });
+            const isSpeech = () => audio.src === urls.current.get(clip.id);
+            audio.addEventListener('ended', () => {
+                if (isSpeech() && audio.ended) setStatus(clip.id, 'ready');
+            }, { signal });
+            audio.addEventListener('pause', () => {
+                if (isSpeech() && audio.paused) setStatus(clip.id, audio.ended ? 'ready' : 'paused');
+            }, { signal });
+            audio.addEventListener('error', () => {
+                if (isSpeech()) playbackFailed(clip.id, signal);
+            }, { signal });
             player = { id: clip.id, audio, controller };
             active.current = player;
         }
@@ -67,7 +94,11 @@ export function useCommentaryPlayback(sessionId: string) {
                 url = URL.createObjectURL(blob);
                 urls.current.set(clip.id, url);
             }
-            if (audio.src !== url) audio.setAttribute('src', url);
+            if (audio.src !== url || audio.ended) {
+                await playSantaBells(audio, controller.signal);
+                if (controller.signal.aborted) return;
+                audio.setAttribute('src', url);
+            }
             await audio.play();
             if (!controller.signal.aborted) setStatus(clip.id, 'playing');
         } catch (error) {

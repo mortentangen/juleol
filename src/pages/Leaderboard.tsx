@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { getDisplayName } from '../utils/displayName';
-import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Target, Star, Radio, MessageSquare, Feather } from 'lucide-react';
+import { ArrowLeft, Trophy, TrendingUp, TrendingDown, Target, Star, Radio, MessageSquare, Volume2, Feather } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { motion, AnimatePresence } from 'framer-motion';
 import { calculateLeaderboardStats } from '../services/leaderboardService';
@@ -168,7 +168,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                     }`}
                                 title={!isHost ? "Bare arrangøren kan starte nissen" : "Kommenter når alle har vurdert et øl"}
                             >
-                                {liveMode ? <Radio className="w-4 h-4" /> : <MessageSquare className="w-4 h-4" />}
+                                {liveMode ? <Radio className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
                                 <span>Nissen</span>
                             </button>
 
@@ -435,10 +435,10 @@ function FunFactCard({ title, icon: Icon, color, name, value, delay = 0, onClick
             </div>
             {onClick && (
                 <button type="button" onClick={onClick} disabled={disabled}
-                    aria-label={`Vis nissekommentar for ${title}`}
+                    aria-label={`Start nissen for ${title}`}
                     className="mt-2 inline-flex items-center gap-1.5 rounded border border-white/20 px-2 py-1 text-xs text-slate-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50">
-                    <MessageSquare className="h-3 w-3" aria-hidden="true" />
-                    Vis nissekommentar
+                    <Volume2 className="h-3 w-3" aria-hidden="true" />
+                    Start nissen
                 </button>
             )}
             {onClick && playback && <SantaComment comment={commentary} playback={playback} />}

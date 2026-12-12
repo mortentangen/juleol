@@ -4,30 +4,34 @@ import type { Commentary } from '../services/aiService';
 
 export type CommentaryPlayback = Pick<ReturnType<typeof useCommentaryPlayback>, 'statuses' | 'toggle'>;
 
+const showCommentText = import.meta.env.VITE_SANTA_TEXT_ENABLED !== '0';
+
 export default function SantaComment({ comment, playback }: { comment?: Commentary; playback: CommentaryPlayback }) {
-    const status = comment?.id ? playback.statuses[comment.id] : undefined;
+    if (!comment) return null;
+
+    const status = comment.id ? playback.statuses[comment.id] : undefined;
     const label = status === 'playing' ? 'Sett på pause' : status === 'paused' ? 'Fortsett avspilling' :
-        status === 'loading' ? 'Laster lyd …' : status === 'error' ? 'Prøv lyden igjen' : 'Spill av kommentaren';
+        status === 'loading' ? 'Gjør klar nissens tale' : status === 'error' ? 'Prøv lyden igjen' : 'Spill av nissens kommentar';
+    const portrait = <img src={santaImage} alt="Nissen" className="size-14 shrink-0 rounded-full object-contain" />;
+
     return (
-        <div className={comment ? 'mt-2 flex items-start gap-2 rounded-md border border-amber-400/25 bg-amber-400/10 p-2.5' : undefined}>
-            {comment && <img src={santaImage} alt="" className="h-8 w-8 shrink-0 rounded-full object-contain" />}
-            <div className="min-w-0">
-                <div aria-live="polite" aria-atomic="true">
-                    {comment && <>
-                        <p className="text-xs font-semibold text-amber-300">Nissens kommentar</p>
-                        <p className="mt-0.5 break-words text-sm text-slate-100">{comment.text.replace(/\[[a-z][a-z -]*\]\s*/gi, '').trim()}</p>
-                    </>}
-                </div>
-                {comment?.id && (
-                    <button type="button" disabled={status === 'loading'} onClick={event => {
+        <div className="mt-2">
+            <div className="flex items-start gap-2">
+                {comment.id ? (
+                    <button type="button" aria-label={label} title={label} disabled={status === 'loading'} onClick={event => {
                         event.stopPropagation();
                         playback.toggle(comment);
-                    }} className="mt-1 min-h-11 rounded border border-amber-400/30 px-2 text-sm text-amber-200 hover:bg-amber-400/15 focus-visible:outline-2 focus-visible:outline-amber-400 disabled:opacity-50">
-                        {label}
+                    }} className={`block shrink-0 rounded-full ring-2 hover:ring-amber-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${status === 'loading' || status === 'playing' ? 'ring-amber-300' : 'ring-amber-400/30'}`}>
+                        {portrait}
                     </button>
+                ) : portrait}
+                {showCommentText && (
+                    <p className="min-w-0 break-words text-sm text-slate-100" role="status">
+                        {comment.text.replace(/\[[a-z][a-z -]*\]\s*/gi, '').trim()}
+                    </p>
                 )}
-                {status === 'error' && <p role="status" className="mt-1 text-xs text-red-300">Kunne ikke spille av kommentaren.</p>}
             </div>
+            {status === 'error' && <p role="status" className="mt-1 text-xs text-red-300">Kunne ikke spille av kommentaren.</p>}
         </div>
     );
 }

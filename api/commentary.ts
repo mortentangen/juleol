@@ -40,7 +40,8 @@ export async function POST(request: Request): Promise<Response> {
             facts = { kind: 'award', ...award };
             targetIds = [award.winner.userId];
         }
-        const item = JSON.stringify(['text', body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        // Generate a new script when the request would otherwise reuse a comment without audio tags.
+        const item = JSON.stringify(['text', 2, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();

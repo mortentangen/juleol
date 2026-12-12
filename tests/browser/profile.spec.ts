@@ -86,21 +86,22 @@ test('saving failure preserves unsaved input; empty profile can be skipped', asy
     await expect(page.getByRole('heading', { name: 'Dine ølsmakinger' })).toBeVisible();
 });
 
-test('host can reveal an award comment with the keyboard and guests cannot start the commentator', async ({ page }) => {
+test('host can show Santa’s text comment with the keyboard when audio is unavailable', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Anna', exact: true }).click();
     await page.goto(`/session/${session}/leaderboard`);
-    const award = page.getByRole('button', { name: 'Vis nissekommentar for Smaksdommeren' });
+    const award = page.getByRole('button', { name: 'Start nissen for Smaksdommeren' });
     await award.scrollIntoViewIfNeeded();
     await expect(award).toBeEnabled();
     await award.focus();
     await expect(award).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(page.getByRole('img', { name: 'Nissen', exact: true })).toBeVisible();
     await expect(page.getByText('Nissen deler ut kveldens utmerkelse.', { exact: false })).toBeVisible();
     await page.goto('/');
     await page.getByRole('button', { name: 'Logg ut' }).click();
     await page.getByRole('button', { name: 'Bjørn', exact: true }).click();
     await page.goto(`/session/${session}/leaderboard`);
     await expect(page.getByRole('button', { name: 'Nissekommentarer', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: /^Vis nissekommentar for/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Start nissen for/ })).toHaveCount(0);
 });

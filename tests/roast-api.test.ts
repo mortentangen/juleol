@@ -18,7 +18,7 @@ let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
-const sampleCommentary = 'Nissen har sett på poengene. Dette ølet får plass ved julebordet.';
+const sampleCommentary = '[clears throat] Nissen har sett på poengene. [mischievously] Dette ølet får plass ved julebordet.';
 const sampleAudio = Uint8Array.of(0x49, 0x44, 0x33, 0x04, 0x00);
 const testVoice = 'test-voice';
 const followupDraft = { answers: { ...emptyAnswers(), teasing: '  Sykkelutstyr  ' }, followupAnswers: [] };
@@ -161,6 +161,7 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
     assert.match(messages[0].content, /taste \(Smak\).*mouthfeel \(Munnfølelse\).*overall \(Helhet\)/);
     assert.match(messages[0].content, /0 til 5.*total.*0 til 15/);
+    assert.match(messages[0].content, /Velg én eller to engelske lydtagger.*\[mischievously\]/);
     assert.equal(context.facts.avgScore, 9.5);
     assert.deepEqual(context.facts.ratings, [
         { userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 2, overall: 3, total: 9 },
@@ -207,7 +208,7 @@ test('commentary releases its reservation after a provider failure and can be re
     assert.equal((await (await commentary(request(data))).json()).commentary, sampleCommentary);
 });
 
-test('speech reads only the saved comment with the configured ElevenLabs voice and caches its MP3 per voice', async () => {
+test('speech sends the saved comment with audio tags to ElevenLabs and caches its MP3 per voice', async () => {
     process.env.OPENROUTER_API_KEY = 'router-test';
     process.env.ELEVENLABS_VOICE_ID = testVoice;
     const { commentaryId } = await (await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).json();
