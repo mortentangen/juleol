@@ -99,7 +99,7 @@ export async function generateCommentary(context: unknown, oidcToken: string | n
         ],
     }, oidcToken);
     const text = data?.choices?.[0]?.message?.content;
-    if (typeof text !== 'string' || !text.trim() || text.trim().length > 500) {
+    if (typeof text !== 'string' || !text.trim()) {
         throw new HttpError(502, 'Nissen sendte en ugyldig kommentar. Prøv igjen.');
     }
     return text.trim();

@@ -162,12 +162,13 @@ test('text commentary preserves cache reservations, existing audio and server-on
         assert.equal(await reserve('text'), false);
         await client.query("update tasting_audio set reserved_until = now() - interval '1 second' where session_id = $1 and item = 'text'", [tasting.id]);
         assert.equal(await reserve('text'), true);
-        await client.query("update tasting_audio set commentary = 'Testkommentar', reservation = null where session_id = $1 and item = 'text'", [tasting.id]);
+        const commentary = 'Testkommentar '.repeat(50).trim();
+        await client.query("update tasting_audio set commentary = $2, reservation = null where session_id = $1 and item = 'text'", [tasting.id, commentary]);
         await client.query("update tasting_audio set reserved_until = now() - interval '1 second' where session_id = $1 and item = 'text'", [tasting.id]);
         assert.equal(await reserve('text'), false);
         assert.deepEqual((await client.query('select audio,commentary from tasting_audio where session_id = $1 order by item', [tasting.id])).rows, [
             { audio: 'bXAz', commentary: null },
-            { audio: null, commentary: 'Testkommentar' },
+            { audio: null, commentary },
         ]);
         await client.query('set local role authenticated');
         await assert.rejects(client.query('select commentary from tasting_audio'), /permission denied/);

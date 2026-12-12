@@ -20,7 +20,8 @@ let beerBringer: string | null = null;
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
 const calls: string[] = [];
-const sampleCommentary = '[clears throat] Nissen har sett på poengene. [mischievously] Dette ølet får plass ved julebordet.';
+const sampleCommentary = '[clears throat] Nissen har sett på poengene. [mischievously] Dette ølet får plass ved julebordet. '
+    .repeat(6).trim();
 const sampleAudio = Uint8Array.of(0x49, 0x44, 0x33, 0x04, 0x00);
 const testVoice = 'test-voice';
 const followupDraft = { answers: { ...emptyAnswers(), teasing: '  Sykkelutstyr  ' }, followupAnswers: [] };

@@ -25,8 +25,8 @@ async function localCommentary(request: Request): Promise<Response> {
 
 async function localCommentaryAudio(request: Request): Promise<Response> {
   try {
-    const { commentary } = await readBody(request);
-    if (typeof commentary !== 'string' || !commentary.trim() || commentary.length > 500) {
+    const { commentary } = await readBody(request, maxLocalBody);
+    if (typeof commentary !== 'string' || !commentary.trim()) {
       throw new HttpError(400, 'Ugyldig kommentar.');
     }
     return privateMp3(await synthesizeCommentary(commentary));
