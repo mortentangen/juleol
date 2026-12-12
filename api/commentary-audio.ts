@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { adminClient, apiError, authenticate, HttpError, readBody, uuid } from '../server/http.ts';
-import { privateMp3, requireSpeechConfig, speechModel, synthesizeCommentary } from '../server/speech.ts';
+import { privateMp3, requireSpeechConfig, speechLanguage, speechModel, synthesizeCommentary } from '../server/speech.ts';
 
 export async function POST(request: Request): Promise<Response> {
     try {
@@ -24,7 +24,7 @@ export async function POST(request: Request): Promise<Response> {
         if (typeof saved?.commentary !== 'string') throw new HttpError(404, 'Fant ikke nissens kommentar.');
 
         const speech = requireSpeechConfig();
-        const key = createHash('sha256').update(JSON.stringify(['speech', speechModel, speech.voice, commentaryId, saved.commentary])).digest('hex');
+        const key = createHash('sha256').update(JSON.stringify(['speech', speechModel, speechLanguage, speech.voice, commentaryId, saved.commentary])).digest('hex');
         const readAudio = async () => {
             const { data, error } = await cache.select('audio').eq('session_id', sessionId).eq('item', key).maybeSingle();
             if (error) throw error;

@@ -5,6 +5,7 @@ import { POST as commentary } from '../api/commentary.ts';
 import { POST as commentaryAudio } from '../api/commentary-audio.ts';
 import { POST as followup } from '../api/profile-followup.ts';
 import { emptyAnswers } from '../shared/roastProfile.ts';
+import { visibleCommentary } from '../shared/commentaryText.ts';
 
 const originalFetch = globalThis.fetch;
 const originalEnv = { ...process.env };
@@ -161,7 +162,7 @@ test('commentary authenticates and rejects non-hosts before loading private data
     assert.equal(calls.some(p => p.includes('participant_roast_profiles')), false);
     assert.equal(aiBodies.length, 0);
 });
-test('beer commentary waits for every participant and caches the Haiku text', async () => {
+test('beer commentary waits for every participant and caches the Sonnet text', async () => {
     complete = false;
     assert.equal((await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).status, 409);
     complete = true;
@@ -171,13 +172,13 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 5, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 7, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
     assert.equal(aiBodies.length, 1);
     assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
-    assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
+    assert.equal(aiBodies[0].model, 'anthropic/claude-sonnet-5.5');
     assert.match(messages[0].content, /taste \(Smak\).*mouthfeel \(Munnfølelse\).*overall \(Helhet\)/);
     assert.match(messages[0].content, /0 til 5.*total.*0 til 15/);
     assert.match(messages[0].content, /Legg på engelske audio tags slik Eleven v4 støtter/);
@@ -306,7 +307,17 @@ test('commentary rejects an unclosed audio tag without another model call', asyn
     assert.equal(commentaryReleased, true);
 });
 
-test('speech sends the saved comment with audio tags to ElevenLabs and caches its MP3 per voice', async () => {
+test('hiding audio tags preserves word spacing and punctuation in saved commentary', async () => {
+    commentaryReplies = [{
+        content: '[sarcastic] Vidar[short pause] gir en whiskybutt fem av fem i munnfølelse[chuckles]. «[whispers]Juleøl[short pause][laughs] igjen.»',
+        finish_reason: 'stop',
+    }];
+    const response = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
+    const saved = await response.json();
+    assert.equal(visibleCommentary(saved.commentary), 'Vidar gir en whiskybutt fem av fem i munnfølelse. «Juleøl igjen.»');
+});
+
+test('speech sends the saved comment with audio tags and Norwegian language to ElevenLabs and caches its MP3 per voice', async () => {
     process.env.OPENROUTER_API_KEY = 'router-test';
     process.env.ELEVENLABS_VOICE_ID = testVoice;
     const { commentaryId } = await (await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }))).json();
@@ -322,7 +333,7 @@ test('speech sends the saved comment with audio tags to ElevenLabs and caches it
     assert.deepEqual(aiRequests[1], { url: 'https://openrouter.ai/api/v1/audio/speech', authorization: 'Bearer router-test' });
     assert.deepEqual(aiBodies[1], {
         model: 'elevenlabs/eleven-v4', voice: testVoice, input: sampleCommentary, response_format: 'mp3',
-        provider: { only: ['elevenlabs'], allow_fallbacks: false },
+        provider: { only: ['elevenlabs'], allow_fallbacks: false, options: { elevenlabs: { language_code: 'no' } } },
     });
     process.env.ELEVENLABS_VOICE_ID = 'different-test-voice';
     assert.equal((await commentaryAudio(request(target))).status, 200);
@@ -402,7 +413,7 @@ test('follow-up uses draft answers, saves only the question, and respects the se
     const response = await followup(request(draft));
     assert.equal(response.status, 200);
     assert.deepEqual(aiRequests, [{ url: 'https://ai-gateway.vercel.sh/v1/chat/completions', authorization: 'Bearer gateway-test' }]);
-    assert.equal(aiBodies[0].model, 'anthropic/claude-haiku-5.5');
+    assert.equal(aiBodies[0].model, 'anthropic/claude-sonnet-5.5');
     assert.equal((aiBodies[0].response_format as { type: string }).type, 'json_schema');
     assert.equal('max_completion_tokens' in aiBodies[0] || 'max_tokens' in aiBodies[0], false);
     const messages = aiBodies[0].messages as { content: string }[];

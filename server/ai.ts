@@ -36,7 +36,7 @@ function requestTextCompletion(body: Record<string, unknown>, oidcToken: string 
         const token = process.env.AI_GATEWAY_API_KEY || oidcToken || process.env.VERCEL_OIDC_TOKEN;
         return requestCompletion('https://ai-gateway.vercel.sh/v1', token, {
             ...body,
-            model: process.env.AI_GATEWAY_PROFILE_MODEL || 'anthropic/claude-haiku-5.5',
+            model: process.env.AI_GATEWAY_PROFILE_MODEL || 'anthropic/claude-sonnet-5.5',
             store: false,
             providerOptions: { gateway: { disallowPromptTraining: true } },
         });

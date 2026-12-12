@@ -1,6 +1,7 @@
 import santaImage from '../assets/santa.png';
 import type { useCommentaryPlayback } from '../hooks/useCommentaryPlayback';
 import type { Commentary } from '../services/aiService';
+import { visibleCommentary } from '../../shared/commentaryText';
 
 export type CommentaryPlayback = Pick<ReturnType<typeof useCommentaryPlayback>, 'statuses' | 'toggle'>;
 
@@ -50,7 +51,7 @@ export default function SantaComment({ comment, playback, error, onRetry, retryD
                 ) : portrait}
                 {showCommentText && (
                     <p className="min-w-0 break-words text-sm text-slate-100" role="status">
-                        {comment.text.replace(/\[[a-z][a-z, -]*\]\s*/gi, '').trim()}
+                        {visibleCommentary(comment.text)}
                     </p>
                 )}
             </div>

@@ -102,7 +102,7 @@ Velg leverandør for oppfølgingsspørsmål og nissekommentarer med `AI_PROVIDER
 | `vercel` (standard) | Vercel OIDC når det er aktivert for prosjektet. En konfigurert `AI_GATEWAY_API_KEY` har forrang. | `AI_GATEWAY_PROFILE_MODEL` |
 | `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_PROFILE_MODEL` |
 
-Vercel AI Gateway bruker `anthropic/claude-haiku-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
+Vercel AI Gateway bruker `anthropic/claude-sonnet-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. Eventuelle modellvalg må støtte strukturert JSON. La begge leverandørene være konfigurert hvis du vil bytte ved å endre bare `AI_PROVIDER` og kjøre en ny deploy.
 
 Nissekommentarer har to uavhengige miljøvariabler. Lokalt settes de i `.env.local`. På Vercel settes de per miljø før neste deploy.
 

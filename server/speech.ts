@@ -1,6 +1,7 @@
 import { HttpError } from './http.ts';
 
 export const speechModel = 'elevenlabs/eleven-v4';
+export const speechLanguage = 'no';
 const maxAudioBytes = 1024 * 1024;
 
 function isSpeechEnabled() {
@@ -31,7 +32,11 @@ export async function synthesizeCommentary(commentary: string, { key, voice } = 
                 input: commentary,
                 voice,
                 response_format: 'mp3',
-                provider: { only: ['elevenlabs'], allow_fallbacks: false },
+                provider: {
+                    only: ['elevenlabs'],
+                    allow_fallbacks: false,
+                    options: { elevenlabs: { language_code: speechLanguage } },
+                },
             }),
             signal: AbortSignal.timeout(30000),
         });
