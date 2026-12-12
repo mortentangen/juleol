@@ -172,7 +172,7 @@ test('beer commentary waits for every participant and caches the Sonnet text', a
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 8, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 9, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
@@ -184,8 +184,9 @@ test('beer commentary waits for every participant and caches the Sonnet text', a
     assert.match(messages[0].content, /Legg på engelske audio tags slik Eleven v4 støtter/);
     assert.match(messages[0].content, /\[sarcastic\], \[short pause\] og \[chuckles\]/);
     assert.match(messages[0].content, /Roast én deltaker per kommentar/);
-    assert.match(messages[0].content, /Vurder nisseprofilen, tidligere ølvurderinger og deltakerens egne ord i vurderingskommentaren på lik linje/);
-    assert.match(messages[0].content, /Velg det morsomste stikket som opplysningene støtter, uansett hvilken kilde det kommer fra/);
+    assert.match(messages[0].content, /Ta først utgangspunkt i smakingen.*tidligere ølvurderinger/);
+    assert.match(messages[0].content, /foretrekk tidligere svar på oppfølgingsspørsmål \(followups\) fremfor svarene i grunnprofilen \(answers\)/);
+    assert.match(messages[0].content, /Bruk grunnprofilen sparsomt/);
     assert.match(messages[0].content, /Overdriv gjerne i poenget, så lenge premisset stemmer/);
     assert.deepEqual(context.facts.history, []);
     assert.equal(context.facts.avgScore, 9.5);
