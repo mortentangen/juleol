@@ -213,17 +213,26 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                         }`}
                                 >
                                     {/* Header Row */}
-                                    <div className="flex items-center gap-2 mb-2">
-                                        <div className="text-xl font-bold text-amber-500 w-8 text-center flex-shrink-0">
+                                    <div className="mb-2 flex items-center gap-1.5 sm:gap-2">
+                                        <div className="w-6 shrink-0 text-center text-lg font-bold text-amber-500 sm:w-8 sm:text-xl">
                                             {getRankEmoji(index)}
                                         </div>
+                                        {score.beer.image_url && (
+                                            <img
+                                                src={score.beer.image_url}
+                                                alt=""
+                                                loading="lazy"
+                                                className="h-10 w-8 shrink-0 rounded bg-white/5 object-contain sm:h-12 sm:w-10"
+                                                onError={event => { event.currentTarget.hidden = true; }}
+                                            />
+                                        )}
                                         <div className="flex-1 min-w-0">
-                                            <h3 className="text-sm font-bold text-white truncate leading-tight">{score.beer.name}</h3>
+                                            <h3 className="line-clamp-2 text-sm font-bold leading-tight text-white sm:truncate">{score.beer.name}</h3>
                                             <p className="text-slate-400 text-xs truncate leading-tight">{score.beer.brewery}</p>
                                         </div>
-                                        <div className="flex items-center gap-3 flex-shrink-0">
+                                        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                                             {/* Criteria scores inline */}
-                                            <div className="flex items-center gap-2 text-xs">
+                                            <div className="flex items-center gap-1 text-xs sm:gap-2">
                                                 <span className="text-slate-400">T:</span>
                                                 <span className="text-white font-medium w-6">{score.avgTaste.toFixed(1)}</span>
                                                 <span className="text-slate-400">M:</span>
