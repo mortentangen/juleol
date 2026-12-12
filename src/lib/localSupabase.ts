@@ -1,5 +1,5 @@
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
-import { beerCommentaryFacts, commentaryAwards, commentaryProfiles, type CommentaryTarget } from '../../shared/commentary.ts';
+import { beerCommentaryFacts, commentaryAwards, commentaryHistory, commentaryProfiles, type CommentaryTarget } from '../../shared/commentary.ts';
 import type { ProfileFollowup, RoastProfile } from '../../shared/roastProfile.ts';
 import { calculateLeaderboardStats } from '../services/leaderboardService.ts';
 import type { RatingWithRelations } from '../types/index.ts';
@@ -276,12 +276,16 @@ export async function getLocalCommentaryContext(sessionId: string, target: Comme
     const db = readDatabase();
     const session = db.sessions.find(row => row.id === sessionId);
     if (!session) throw new Error('Fant ikke smakingen.');
-    const memberIds = new Set([session.host_id, ...db.session_participants
-        .filter(row => row.session_id === sessionId).map(row => row.user_id)]);
+    const memberIds = [...new Set([session.host_id, ...db.session_participants
+        .filter(row => row.session_id === sessionId).map(row => row.user_id)])].filter((id): id is string => typeof id === 'string');
     const { data, error } = await localClient.from('ratings').select('*, beers (*), profiles (full_name)').eq('session_id', sessionId);
     if (error) throw error;
-    const ratings = (data as RatingWithRelations[]).filter(rating => memberIds.has(rating.user_id));
+    const ratings = (data as RatingWithRelations[]).filter(rating => memberIds.includes(rating.user_id));
     const stats = calculateLeaderboardStats(ratings, 'all');
+    const { data: bringers, error: bringersError } = await localClient.from('session_beer_bringers')
+        .select('beer_id,user_id').eq('session_id', sessionId);
+    if (bringersError) throw bringersError;
+    const bringerByBeer = new Map((bringers as { beer_id: string; user_id: string }[]).map(row => [row.beer_id, row.user_id]));
     const context = <Facts extends object>(facts: Facts, userIds: string[]) => ({
         facts,
         profiles: commentaryProfiles(
@@ -291,18 +295,22 @@ export async function getLocalCommentaryContext(sessionId: string, target: Comme
     });
     if (target.kind === 'beer') {
         const score = stats.beerScores.find(score => score.beer.id === target.beerId);
-        if (!score || ![...memberIds].every(id => score.ratings.some(rating => rating.user_id === id))) {
+        if (!score || !memberIds.every(id => score.ratings.some(rating => rating.user_id === id))) {
             throw new Error('Vent til alle deltakerne har vurdert ølet.');
         }
-        const bringer = session.host_id === currentUser()?.id
-            ? db.session_beer_bringers.find(row => row.session_id === sessionId && row.beer_id === target.beerId)
-            : undefined;
-        const broughtByUserId = typeof bringer?.user_id === 'string' ? bringer.user_id : undefined;
-        return context(beerCommentaryFacts(score, broughtByUserId), score.ratings.map(rating => rating.user_id));
+        const targetIds = score.ratings.map(rating => rating.user_id);
+        return context({
+            ...beerCommentaryFacts(score, bringerByBeer.get(target.beerId)),
+            history: commentaryHistory(stats.beerScores, memberIds, targetIds, bringerByBeer, score),
+        }, targetIds);
     }
     const awards = commentaryAwards(stats.funStats);
     if (!Object.hasOwn(awards, target.award)) throw new Error('Ukjent utmerkelse.');
     const award = awards[target.award as keyof typeof awards];
     if (!award.winner) throw new Error('Det er ikke nok vurderinger til denne utmerkelsen.');
-    return context({ kind: 'award' as const, ...award, winner: award.winner }, [award.winner.userId]);
+    const targetIds = [award.winner.userId];
+    return context({
+        kind: 'award' as const, ...award, winner: award.winner,
+        history: commentaryHistory(stats.beerScores, memberIds, targetIds, bringerByBeer),
+    }, targetIds);
 }

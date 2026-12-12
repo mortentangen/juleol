@@ -25,6 +25,11 @@ test('local commentary uses saved ratings and profiles for the eligible target',
     const bringer = { session_id: sessionId, beer_id: beerId, user_id: bjorn.id };
     assert.ifError((await bringerTable().upsert(bringer, { onConflict: 'session_id,beer_id' })).error);
     await assert.rejects(getLocalCommentaryContext(sessionId, { kind: 'beer', beerId: beers[0].beer_id }), /Vent til alle/);
+    const previousBeerId = beers[0].beer_id;
+    assert.ifError((await localSupabase.from('ratings').upsert(localUsers.map(user => ({
+        session_id: sessionId, beer_id: previousBeerId, user_id: user.id,
+        created_at: '2025-01-01T00:00:00Z', taste: 4, mouthfeel: 3, overall: 2,
+    })), { onConflict: 'session_id,beer_id,user_id' })).error);
 
     assert.ifError((await localSupabase.rpc('save_roast_profile', {
         base_answers: { ...emptyAnswers(), passion: 'Rangerer karamellsaus i regneark' },
@@ -47,6 +52,9 @@ test('local commentary uses saved ratings and profiles for the eligible target',
     }]);
     assert.equal(first.facts.kind, 'beer');
     assert.deepEqual(first.facts.broughtBy, { userId: bjorn.id, name: 'Bjørn' });
+    assert.deepEqual(first.facts.history.find(entry => entry.userId === anna.id)?.allBeers, {
+        count: 1, avgTotal: 9, avgVsOthers: 0,
+    });
     assert.deepEqual(first.facts.ratings[0], {
         userId: anna.id, name: 'Anna', taste: 5, mouthfeel: 4, overall: 3, total: 12, comment: 'Smaker karamell',
     });

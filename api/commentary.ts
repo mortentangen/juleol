@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { adminClient, apiError, authenticate, gatewayOidcToken, HttpError, privateJson, readBody, uuid } from '../server/http.ts';
 import { generateCommentary } from '../server/ai.ts';
 import { getSpeechConfig } from '../server/speech.ts';
-import { beerCommentaryFacts, commentaryAwards, commentaryProfiles } from '../shared/commentary.ts';
+import { beerCommentaryFacts, commentaryAwards, commentaryHistory, commentaryProfiles } from '../shared/commentary.ts';
 import { calculateLeaderboardStats } from '../src/services/leaderboardService.ts';
 import type { RatingWithRelations } from '../src/types/index.ts';
 
@@ -21,8 +21,13 @@ export async function POST(request: Request): Promise<Response> {
         const { data: participants, error: participantsError } = await admin.from('session_participants').select('user_id').eq('session_id', body.sessionId);
         if (participantsError) throw participantsError;
         const ids = [...new Set([session.host_id, ...(participants || []).map(p => p.user_id as string)])];
-        const { data: ratings, error: ratingsError } = await admin.from('ratings').select('*,beers(*),profiles(full_name)').eq('session_id', body.sessionId).in('user_id', ids);
+        const [{ data: ratings, error: ratingsError }, { data: bringers, error: bringersError }] = await Promise.all([
+            admin.from('ratings').select('*,beers(*),profiles(full_name)').eq('session_id', body.sessionId).in('user_id', ids),
+            client.from('session_beer_bringers').select('beer_id,user_id').eq('session_id', body.sessionId),
+        ]);
         if (ratingsError) throw ratingsError;
+        if (bringersError) throw bringersError;
+        const bringerByBeer = new Map<string, string>(bringers.map(row => [row.beer_id, row.user_id]));
         const stats = calculateLeaderboardStats((ratings || []) as unknown as RatingWithRelations[], 'all');
         let facts: unknown;
         let targetIds: string[];
@@ -31,20 +36,20 @@ export async function POST(request: Request): Promise<Response> {
             const score = stats.beerScores.find(s => s.beer.id === body.beerId);
             if (!score || ids.some(id => !score.ratings.some(r => r.user_id === id))) throw new HttpError(409, 'Vent til alle deltakerne har vurdert ølet.');
             targetIds = score.ratings.map(r => r.user_id);
-            const { data: bringer, error: bringerError } = await client.from('session_beer_bringers').select('user_id')
-                .eq('session_id', body.sessionId).eq('beer_id', body.beerId).maybeSingle();
-            if (bringerError) throw bringerError;
-            facts = beerCommentaryFacts(score, bringer?.user_id);
+            facts = {
+                ...beerCommentaryFacts(score, bringerByBeer.get(body.beerId)),
+                history: commentaryHistory(stats.beerScores, ids, targetIds, bringerByBeer, score),
+            };
         } else {
             const awards = commentaryAwards(stats.funStats);
             if (typeof body.award !== 'string' || !Object.hasOwn(awards, body.award)) throw new HttpError(400, 'Ukjent utmerkelse.');
             const award = awards[body.award as keyof typeof awards];
             if (!award.winner) throw new HttpError(409, 'Det er ikke nok vurderinger til denne utmerkelsen.');
-            facts = { kind: 'award', ...award };
             targetIds = [award.winner.userId];
+            facts = { kind: 'award', ...award, history: commentaryHistory(stats.beerScores, ids, targetIds, bringerByBeer) };
         }
         // Bump the version when a prompt change should replace previously generated scripts.
-        const item = JSON.stringify(['text', 4, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
+        const item = JSON.stringify(['text', 5, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts]);
         const key = createHash('sha256').update(item).digest('hex');
         const cache = admin.from('tasting_audio');
         const { data: saved, error: cacheError } = await cache.select('commentary').eq('session_id', body.sessionId).eq('item', key).maybeSingle();

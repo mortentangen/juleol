@@ -17,6 +17,8 @@ let waitForSpeech: (() => Promise<void>) | undefined;
 let hasOpenTasting = false;
 let hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
 let beerBringer: string | null = null;
+let historyRatings: Record<string, unknown>[] = [];
+let historyBringers: { beer_id: string; user_id: string }[] = [];
 let commentaryReplies: { content: string; finish_reason: string }[] = [];
 const aiBodies: Record<string, unknown>[] = [];
 const aiRequests: { url: string; authorization: string | null }[] = [];
@@ -44,6 +46,8 @@ beforeEach(() => {
     hasOpenTasting = false;
     hostScores = { taste: 4, mouthfeel: 2, overall: 3 };
     beerBringer = null;
+    historyRatings = [];
+    historyBringers = [];
     commentaryReplies = [];
     commentaryReleased = false;
     waitForSpeech = undefined;
@@ -105,16 +109,16 @@ beforeEach(() => {
         if (url.pathname.endsWith('/session_participants')) return Response.json([{ user_id: host }, { user_id: guest }]);
         if (url.pathname.endsWith('/session_beer_bringers')) {
             assert.equal(url.searchParams.get('session_id'), `eq.${session}`);
-            assert.equal(url.searchParams.get('beer_id'), `eq.${beer}`);
             assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-token');
-            return Response.json(beerBringer ? { user_id: beerBringer } : null);
+            return Response.json([...historyBringers, ...(beerBringer ? [{ beer_id: beer, user_id: beerBringer }] : [])]);
         }
         if (url.pathname.endsWith('/ratings')) {
-            return Response.json([host, ...(complete ? [guest] : [])].map((id, i) => ({
-                id: `${i}`, user_id: id, session_id: session, beer_id: beer,
+            const current = [host, ...(complete ? [guest] : [])].map((id, i) => ({
+                id: `${i}`, user_id: id, session_id: session, beer_id: beer, created_at: '2026-12-12T19:00:00Z',
                 ...(id === host ? hostScores : { taste: 5, mouthfeel: 2, overall: 3 }),
                 beers: { id: beer, name: 'Testøl' }, profiles: { full_name: 'Samme Navn' },
-            })));
+            }));
+            return Response.json([...current, ...historyRatings]);
         }
         if (url.pathname.endsWith('/participant_roast_profiles')) {
             if (init?.method === 'POST') {
@@ -167,7 +171,7 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 4, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 5, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
@@ -177,9 +181,12 @@ test('beer commentary waits for every participant and caches the Haiku text', as
     assert.match(messages[0].content, /taste \(Smak\).*mouthfeel \(Munnfølelse\).*overall \(Helhet\)/);
     assert.match(messages[0].content, /0 til 5.*total.*0 til 15/);
     assert.match(messages[0].content, /Legg på engelske audio tags slik Eleven v4 støtter/);
-    assert.match(messages[0].content, /\[long pause\] \[mockingly, with exaggerated surprise\]/);
+    assert.match(messages[0].content, /\[sarcastic\], \[short pause\] og \[chuckles\]/);
     assert.match(messages[0].content, /Roast én deltaker per kommentar/);
-    assert.match(messages[0].content, /Hvis profilen er tom.*bruk deltakerens egne ord/);
+    assert.match(messages[0].content, /Vurder nisseprofilen, tidligere ølvurderinger og deltakerens egne ord i vurderingskommentaren på lik linje/);
+    assert.match(messages[0].content, /Velg det morsomste stikket som opplysningene støtter, uansett hvilken kilde det kommer fra/);
+    assert.match(messages[0].content, /Overdriv gjerne i poenget, så lenge premisset stemmer/);
+    assert.deepEqual(context.facts.history, []);
     assert.equal(context.facts.avgScore, 9.5);
     assert.deepEqual(context.facts.ratings, [
         { userId: host, name: 'Samme Navn', taste: 4, mouthfeel: 2, overall: 3, total: 9 },
@@ -214,6 +221,38 @@ test('beer commentary uses the stored bringer and refreshes when it changes', as
     assert.notEqual(updated.commentaryId, original.commentaryId);
     assert.deepEqual(factsAt(1).broughtBy, { userId: guest, name: 'Samme Navn' });
 });
+test('beer roasts use only completed earlier beers and compare own and other beers with known bringers', async () => {
+    const historicalBeer = (id: string, name: string, hour: string, totals: number[]) => totals.map((points, index) => ({
+        user_id: [host, guest][index], beer_id: id, session_id: session, beers: { id, name },
+        created_at: `2026-12-12T${hour}:00:00Z`, taste: points - 5, mouthfeel: 3, overall: 2,
+        comment: 'Denne gamle friteksten skal ikke sendes.',
+    }));
+    historyRatings = [
+        ...historicalBeer('own', 'Eget øl', '16', [10, 5]),
+        ...historicalBeer('other', 'Andres øl', '17', [5, 9]),
+        ...historicalBeer('unknown', 'Ukjent bidrag', '18', [9, 8]),
+        ...historicalBeer('unfinished', 'Uferdig', '18', [6]),
+        ...historicalBeer('later', 'Senere', '20', [7, 8]),
+    ];
+    historyBringers = [{ beer_id: 'own', user_id: host }, { beer_id: 'other', user_id: guest }];
+    const target = { sessionId: session, kind: 'beer', beerId: beer };
+    const first = await (await commentary(request(target))).json();
+    const context = JSON.parse((aiBodies[0].messages as { content: string }[])[1].content);
+    assert.deepEqual(context.facts.history[0], {
+        userId: host,
+        allBeers: { count: 3, avgTotal: 8, avgVsOthers: 0.67 },
+        avgTaste: 3, avgMouthfeel: 3, avgOverall: 2,
+        ownBeers: { count: 1, avgTotal: 10, avgVsOthers: 5 },
+        othersBeers: { count: 1, avgTotal: 5, avgVsOthers: -4 },
+        biggestGap: { beer: 'Eget øl', total: 10, othersAvg: 5, vsOthers: 5 },
+    });
+    assert.doesNotMatch(JSON.stringify(context), /Uferdig|Senere|gamle friteksten/);
+
+    historyRatings[0].taste = 4;
+    const updated = await (await commentary(request(target))).json();
+    assert.notEqual(updated.commentaryId, first.commentaryId);
+    assert.equal(aiBodies.length, 2);
+});
 test('award winner and profile are resolved on server using identity, not client names', async () => {
     process.env.AI_PROVIDER = 'openrouter';
     process.env.OPENROUTER_API_KEY = 'router-test';
@@ -223,9 +262,10 @@ test('award winner and profile are resolved on server using identity, not client
     assert.deepEqual(aiRequests, [{ url: 'https://openrouter.ai/api/v1/chat/completions', authorization: 'Bearer router-test' }]);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    assert.match(messages[0].content, /For en utmerkelse, roast vinneren/);
+    assert.match(messages[0].content, /utmerkelse på resultatlisten.*roast den som vant/);
     assert.equal(context.facts.winner.userId, guest);
     assert.equal(context.facts.winner.name, 'Samme');
+    assert.deepEqual(context.facts.history.map((entry: { userId: string }) => entry.userId), [guest]);
     assert.equal((await commentary(request({ sessionId: session, kind: 'award', award: 'fake' }))).status, 400);
 });
 test('commentary releases its reservation after a provider failure and can be retried', async () => {
