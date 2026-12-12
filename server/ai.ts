@@ -38,12 +38,23 @@ export function followupProvider() {
     return process.env.AI_FOLLOWUP_PROVIDER?.trim() || defaultProvider();
 }
 
-function requestTextCompletion(body: Record<string, unknown>, oidcToken: string | null, provider = defaultProvider()) {
+function textModel(provider: string, openRouterOverride?: string) {
+    const model = provider === 'openrouter'
+        ? openRouterOverride || process.env.OPENROUTER_PROFILE_MODEL || 'openai/gpt-4.1-mini'
+        : process.env.AI_GATEWAY_PROFILE_MODEL || 'anthropic/claude-sonnet-5.5';
+    return { provider, model };
+}
+
+export function commentaryModel() {
+    return textModel(defaultProvider(), process.env.OPENROUTER_COMMENTARY_MODEL?.trim());
+}
+
+function requestTextCompletion(body: Record<string, unknown>, oidcToken: string | null, { provider, model }: ReturnType<typeof textModel>) {
     if (provider === 'vercel') {
         const token = process.env.AI_GATEWAY_API_KEY || oidcToken || process.env.VERCEL_OIDC_TOKEN;
         return requestCompletion('https://ai-gateway.vercel.sh/v1', token, {
             ...body,
-            model: process.env.AI_GATEWAY_PROFILE_MODEL || 'anthropic/claude-sonnet-5.5',
+            model,
             store: false,
             providerOptions: { gateway: { disallowPromptTraining: true } },
         });
@@ -51,7 +62,7 @@ function requestTextCompletion(body: Record<string, unknown>, oidcToken: string 
     if (provider === 'openrouter') {
         return requestCompletion('https://openrouter.ai/api/v1', process.env.OPENROUTER_API_KEY, {
             ...body,
-            model: process.env.OPENROUTER_PROFILE_MODEL || 'openai/gpt-4.1-mini',
+            model,
             provider: { data_collection: 'deny', require_parameters: true },
         });
     }
@@ -68,7 +79,7 @@ export async function generateFollowup(context: unknown, oidcToken: string | nul
             type: 'json_schema',
             json_schema: { name: 'followup', strict: true, schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'], additionalProperties: false } },
         },
-    }, oidcToken, followupProvider());
+    }, oidcToken, textModel(followupProvider()));
     try {
         const choice = data?.choices?.[0];
         const text = choice?.message?.content;
@@ -82,7 +93,7 @@ export async function generateFollowup(context: unknown, oidcToken: string | nul
     }
 }
 
-export async function generateCommentary(context: unknown, oidcToken: string | null): Promise<string> {
+export async function generateCommentary(context: unknown, oidcToken: string | null, model = commentaryModel()): Promise<string> {
     const data = await requestTextCompletion({
         messages: [
             { role: 'system', content: [
@@ -101,7 +112,7 @@ export async function generateCommentary(context: unknown, oidcToken: string | n
             ].join('\n') },
             { role: 'user', content: JSON.stringify(context) },
         ],
-    }, oidcToken);
+    }, oidcToken, model);
     const choice = data?.choices?.[0];
     const content = choice?.message?.content;
     const text = typeof content === 'string' ? content.trim() : '';

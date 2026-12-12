@@ -36,7 +36,7 @@ let profileInsert: unknown;
 const request = (data: unknown = {}, token = 'test-token', headers: Record<string, string> = {}) => new Request('https://app.test/api', { method: 'POST', headers: token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...headers } : headers, body: JSON.stringify(data) });
 beforeEach(() => {
     process.env.SUPABASE_URL = 'https://database.test'; process.env.SUPABASE_PUBLISHABLE_KEY = 'public-test'; process.env.SUPABASE_SECRET_KEY = 'private-test';
-    for (const name of ['AI_PROVIDER', 'AI_FOLLOWUP_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY', 'ELEVENLABS_VOICE_ID']) {
+    for (const name of ['AI_PROVIDER', 'AI_FOLLOWUP_PROVIDER', 'AI_GATEWAY_PROFILE_MODEL', 'OPENROUTER_PROFILE_MODEL', 'OPENROUTER_COMMENTARY_MODEL', 'VERCEL', 'VERCEL_OIDC_TOKEN', 'OPENROUTER_API_KEY', 'ELEVENLABS_VOICE_ID']) {
         delete process.env[name];
     }
     process.env.AI_GATEWAY_API_KEY = 'gateway-test';
@@ -172,7 +172,7 @@ test('beer commentary waits for every participant and caches the Sonnet text', a
     assert.equal(result.commentary, sampleCommentary);
     const messages = aiBodies[0].messages as { content: string }[];
     const context = JSON.parse(messages[1].content);
-    const versionedKey = JSON.stringify(['text', 9, 'beer', beer, context.facts]);
+    const versionedKey = JSON.stringify(['text', 10, { provider: 'vercel', model: 'anthropic/claude-sonnet-5.5' }, 'beer', beer, context.facts]);
     assert.equal(result.commentaryId, createHash('sha256').update(versionedKey).digest('hex'));
     const replay = await commentary(request({ sessionId: session, kind: 'beer', beerId: beer }));
     assert.deepEqual(await replay.json(), result);
@@ -525,6 +525,23 @@ test('follow-up provider override routes Sonnet to OpenRouter while comments use
     ]);
     assert.deepEqual(aiBodies.map(body => body.model), ['anthropic/claude-sonnet-5.5', 'anthropic/claude-sonnet-5.5']);
     assert.equal((aiBodies[0].response_format as { type: string }).type, 'json_schema');
+});
+
+test('an OpenRouter commentary model change bypasses old scripts while follow-ups keep their model', async () => {
+    process.env.AI_PROVIDER = 'openrouter';
+    process.env.OPENROUTER_PROFILE_MODEL = 'anthropic/claude-sonnet-5.5';
+    const target = { sessionId: session, kind: 'beer', beerId: beer };
+    const previous = await (await commentary(request(target))).json();
+
+    process.env.OPENROUTER_COMMENTARY_MODEL = 'anthropic/claude-opus-5.5';
+    const current = await (await commentary(request(target))).json();
+    assert.equal(typeof current.commentaryId, 'string');
+    assert.notEqual(current.commentaryId, previous.commentaryId);
+    assert.deepEqual(await (await commentary(request(target))).json(), current);
+    assert.equal((await followup(request(followupDraft))).status, 200);
+    assert.deepEqual(aiBodies.map(body => body.model), [
+        'anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5',
+    ]);
 });
 
 test('bad provider configuration releases the follow-up slot without sending the prompt', async () => {

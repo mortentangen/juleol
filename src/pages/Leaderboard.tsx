@@ -30,7 +30,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
     const [expandedBeerId, setExpandedBeerId] = useState<string | null>(null);
     const beerScores = loadedBeerScores ?? [];
 
-    const { liveMode, toggleLiveMode, fullyRatedBeerIds, comments, pending, errors, retryBeer, showAward, playback } = useLiveCommentator({
+    const { liveMode, toggleLiveMode, fullyRatedBeerIds, comments, pending, errors, retryBeer, regenerateBeer, showAward, playback } = useLiveCommentator({
         sessionId: id || '', beerScores: loadedBeerScores, participantIds, enabled: isHost,
     });
 
@@ -295,7 +295,7 @@ function TastingLeaderboard({ id }: { id?: string }) {
                                         playback={playback}
                                         error={errors[score.beer.id]}
                                         onRetry={() => void retryBeer(score.beer.id)}
-                                        onRegenerate={fullyRatedBeerIds.has(score.beer.id) ? () => void retryBeer(score.beer.id) : undefined}
+                                        onRegenerate={fullyRatedBeerIds.has(score.beer.id) ? () => void regenerateBeer(score.beer.id) : undefined}
                                         retryDisabled={pending}
                                     />}
 

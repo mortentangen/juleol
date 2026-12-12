@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { adminClient, apiError, authenticate, gatewayOidcToken, HttpError, privateJson, readBody, uuid } from '../server/http.ts';
-import { generateCommentary } from '../server/ai.ts';
+import { commentaryModel, generateCommentary } from '../server/ai.ts';
 import { getSpeechConfig } from '../server/speech.ts';
 import { beerCommentaryFacts, commentaryAwards, commentaryHistory, commentaryProfiles } from '../shared/commentary.ts';
 import { calculateLeaderboardStats } from '../src/services/leaderboardService.ts';
@@ -50,8 +50,9 @@ export async function POST(request: Request): Promise<Response> {
             targetIds = [award.winner.userId];
             facts = { kind: 'award', ...award, history: commentaryHistory(stats.beerScores, ids, targetIds, bringerByBeer) };
         }
-        // Bump the version when a prompt or model change should replace previously generated scripts.
-        const itemParts = ['text', 9, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts];
+        // Bump the version when a prompt change should replace previously generated scripts.
+        const model = commentaryModel();
+        const itemParts = ['text', 10, model, body.kind, body.kind === 'beer' ? body.beerId : body.award, facts];
         if (regenerationId !== undefined) itemParts.push(regenerationId);
         const item = JSON.stringify(itemParts);
         const key = createHash('sha256').update(item).digest('hex');
@@ -72,7 +73,7 @@ export async function POST(request: Request): Promise<Response> {
         if (reserveError) throw reserveError;
         if (!reserved) throw new HttpError(409, 'Kommentaren lages nå. Prøv igjen om litt.');
         try {
-            const commentary = await generateCommentary({ facts, profiles: contextProfiles }, gatewayOidcToken(request));
+            const commentary = await generateCommentary({ facts, profiles: contextProfiles }, gatewayOidcToken(request), model);
             const { error: saveError } = await cache.update({ commentary, reservation: null, reserved_until: null })
                 .eq('session_id', body.sessionId).eq('item', key).eq('reservation', token).select('item').single();
             if (saveError) throw saveError;

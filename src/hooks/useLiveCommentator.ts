@@ -20,13 +20,13 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         .filter(score => participantIds.every(id => score.ratings.some(rating => rating.user_id === id)))
         .map(score => score.beer.id) : []), [beerScores, participantIds]);
 
-    const loadComment = useCallback(async (target: CommentaryTarget, previousComment?: Commentary) => {
+    const loadComment = useCallback(async (target: CommentaryTarget, previousComment?: Commentary, regenerate = Boolean(previousComment)) => {
         if (!enabled || processing.current) return;
         processing.current = true;
         setPending(true);
         const key = target.kind === 'beer' ? target.beerId : target.award;
         try {
-            const regenerationId = previousComment ? crypto.randomUUID() : undefined;
+            const regenerationId = regenerate ? crypto.randomUUID() : undefined;
             const comment = await requestCommentary(sessionId, target, regenerationId);
             if (previousComment) discard(previousComment.id);
             setComments(previous => ({ ...previous, [key]: comment }));
@@ -60,6 +60,7 @@ export function useLiveCommentator({ sessionId, beerScores, participantIds, enab
         pending,
         errors,
         retryBeer: (beerId: string) => loadComment({ kind: 'beer', beerId }, comments[beerId]),
+        regenerateBeer: (beerId: string) => loadComment({ kind: 'beer', beerId }, comments[beerId], true),
         showAward: (award: string) => loadComment({ kind: 'award', award }),
         toggleLiveMode: () => setLiveMode(value => !value),
     };

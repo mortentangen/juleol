@@ -100,7 +100,7 @@ Velg leverandør med `AI_PROVIDER` under **Project Settings → Environment Vari
 | `AI_PROVIDER` | Autentisering | Valgfri modellinnstilling |
 | --- | --- | --- |
 | `vercel` (standard) | Vercel OIDC når det er aktivert for prosjektet. En konfigurert `AI_GATEWAY_API_KEY` har forrang. | `AI_GATEWAY_PROFILE_MODEL` |
-| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_PROFILE_MODEL` |
+| `openrouter` | `OPENROUTER_API_KEY` | `OPENROUTER_PROFILE_MODEL`, med `OPENROUTER_COMMENTARY_MODEL` for nissekommentarer |
 
 Vercel AI Gateway bruker `anthropic/claude-sonnet-5.5` som standard. OpenRouter bruker `openai/gpt-4.1-mini` som standard. For å bruke Sonnet 5.5 via OpenRouter til oppfølgingsspørsmål, sett `AI_FOLLOWUP_PROVIDER=openrouter` og `OPENROUTER_PROFILE_MODEL=anthropic/claude-sonnet-5.5`. Modellen for oppfølgingsspørsmål må støtte strukturert JSON.
 
