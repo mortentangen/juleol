@@ -11,15 +11,18 @@ export function beerCommentaryFacts(score: BeerScore, broughtByUserId?: string) 
         broughtBy: bringer ? { userId: bringer.user_id, name: bringer.profiles?.full_name || 'Anonym' } : null,
         avgScore: score.avgScore,
         maxScore: 15,
-        ratings: score.ratings.slice().sort((a, b) => a.user_id.localeCompare(b.user_id)).map(rating => ({
-            userId: rating.user_id,
-            name: rating.profiles?.full_name || 'Anonym',
-            taste: rating.taste,
-            mouthfeel: rating.mouthfeel,
-            overall: rating.overall,
-            total: total(rating),
-            comment: rating.comment?.slice(0, 300),
-        })),
+        ratings: score.ratings
+            .slice()
+            .sort((a, b) => a.user_id.localeCompare(b.user_id))
+            .map(rating => ({
+                userId: rating.user_id,
+                name: rating.profiles?.full_name || 'Anonym',
+                taste: rating.taste,
+                mouthfeel: rating.mouthfeel,
+                overall: rating.overall,
+                total: total(rating),
+                comment: rating.comment?.trim().slice(0, 300),
+            })),
     };
 }
 
